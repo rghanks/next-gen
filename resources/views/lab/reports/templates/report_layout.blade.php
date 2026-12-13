@@ -54,9 +54,15 @@
     $effectiveBottomMargin = isset($bottomMargin) ? $bottomMargin : ($hasFooterImage ? 0 : ($withLetterhead ? 4 : ($labSetting->print_bottom_margin ?? 20)));
     $pdfPageHeight = max(180, 297 - $effectiveTopMargin - $effectiveBottomMargin - 2);
 
-    // Filter Items to Report (Exclude cancelled, support specific selected item)
+    // Filter Items to Report (Exclude cancelled, exclude tests where all parameters are unchecked, support specific selected item)
     $reportItems = $order->items->filter(function ($item) {
-        return $item->status !== \App\Domain\Lab\States\LabState::CANCELLED;
+        if ($item->status === \App\Domain\Lab\States\LabState::CANCELLED) {
+            return false;
+        }
+        if ($item->resultValues->isNotEmpty()) {
+            return $item->resultValues->contains(fn($v) => (bool) ($v->include_in_print ?? true));
+        }
+        return true;
     });
 
     $activeItemId = $selectedItemId ?? request('item_id');
@@ -68,7 +74,8 @@
     }
 
     $totalParamCount = $reportItems->sum(function($item) {
-        return max(1, $item->resultValues->count());
+        $printable = $item->resultValues->filter(fn($v) => (bool) ($v->include_in_print ?? true));
+        return max(1, $printable->count());
     });
     $isSinglePageFit = ($totalParamCount <= 16);
 
@@ -119,7 +126,10 @@
     if (! $combineReports) {
         // Separate mode: each test on its own page (single tests with up to 30 params fit on 1 page)
         foreach ($reportItems as $item) {
-            $vals = $item->resultValues;
+            $vals = $item->resultValues->filter(fn($v) => (bool) ($v->include_in_print ?? true));
+            if ($item->resultValues->isNotEmpty() && $vals->isEmpty()) {
+                continue;
+            }
             if ($vals->count() <= $maxRowsPerPage) {
                 $pages[] = [
                     ['item' => $item, 'resultValues' => $vals, 'isFirstChunk' => true, 'isLastChunk' => true]
@@ -139,9 +149,12 @@
         $currentRows = 0;
 
         foreach ($reportItems as $item) {
-            $vals = $item->resultValues;
+            $vals = $item->resultValues->filter(fn($v) => (bool) ($v->include_in_print ?? true));
+            if ($item->resultValues->isNotEmpty() && $vals->isEmpty()) {
+                continue;
+            }
             $valCount = max(1, $vals->count());
-            $itemRows = 1 + $valCount; // 1 row for test title
+            $itemRows = 1 + $valCount + 1; // 1 row for test title + params + 1 row for End of Report marker
 
             // If a single test alone exceeds 30 params, chunk it
             if ($valCount > $maxRowsPerPage) {
@@ -439,18 +452,38 @@
             page-break-inside: avoid;
         }
 
+        .test-end-row td {
+            border: none !important;
+            padding: 4px 0 6px 0 !important;
+            background: transparent !important;
+            text-align: center !important;
+        }
+
+        .test-end-divider {
+            border-top: 1px dashed #94a3b8;
+            margin: 3px auto 0 auto;
+            padding-top: 2px;
+            width: 75%;
+            text-align: center;
+            font-size: 8.5px;
+            font-weight: 700;
+            color: #64748b;
+            letter-spacing: 0.5px;
+            page-break-inside: avoid;
+        }
+
         /* Signatures Section */
         .signature-table {
             width: 100%;
+            table-layout: fixed;
             border-collapse: collapse;
             margin-top: 0;
             page-break-inside: avoid;
         }
 
         .signature-table td {
-            vertical-align: top;
-            text-align: center;
-            padding: 0 12px;
+            vertical-align: bottom;
+            box-sizing: border-box;
         }
 
         .sig-name {
@@ -679,7 +712,8 @@
                             @php
                                 $item = $entry['item'];
                                 $vals = $entry['resultValues'];
-                                $isFirstChunk = $entry['isFirstChunk'];
+                                $isFirstChunk = $entry['isFirstChunk'] ?? true;
+                                $isLastChunk = $entry['isLastChunk'] ?? true;
                                 $itemDept = $getDept($item);
                                 $itemSpecimen = ($item->relationLoaded('specimens') ? $item->specimens->first() : null)
                                     ?? ($order->relationLoaded('specimens') ? $order->specimens->first() : null);
@@ -761,6 +795,17 @@
                                     </td>
                                 </tr>
                             @endforelse
+
+                            {{-- End of Report Marker after each completed test --}}
+                            @if($isLastChunk)
+                                <tr class="test-end-row" style="page-break-inside: avoid;">
+                                    <td colspan="4" style="text-align: center; border: none !important; padding: 4px 0 6px 0 !important; background: transparent !important;">
+                                        <div class="test-end-divider">
+                                            *** End of Report ***
+                                        </div>
+                                    </td>
+                                </tr>
+                            @endif
                         @endforeach
                     </tbody>
                 </table>
@@ -768,37 +813,28 @@
                 @php
                     $isLastPage = ($pageIndex === count($pages) - 1);
                     $showSignatureThisPage = $isApproved && (
-                        $signaturePosition === 'after_report' ? $isLastPage : (
-                            $signaturePageTarget === 'last_page_only' ? $isLastPage : true
-                        )
+                        ($signaturePageTarget ?? 'all_pages') === 'last_page_only' ? $isLastPage : true
                     );
                 @endphp
 
-                {{-- End of Report Marker (Shown on the last page of the report) --}}
-                @if($loop->last)
-                    <div class="report-end-divider">
-                        *** End of Report ***
+                {{-- If signature option is "After End of Report", display signature block here inline on each page after results --}}
+                @if($signaturePosition === 'after_report' && $showSignatureThisPage)
+                    <div class="signature-inline-wrap" style="width: 100%; margin-top: 12px; margin-bottom: 8px; page-break-inside: avoid;">
+                        @include('lab.reports.templates.partials.signature_block', [
+                            'labSetting' => $labSetting,
+                            'printWithSignature' => $printWithSignature,
+                            'technicianSignUri' => $technicianSignUri,
+                            'pathologistSignUri' => $pathologistSignUri,
+                            'signatureLayout' => $signatureLayout,
+                            'sigHeight' => $sigHeight,
+                            'techLabel' => $techLabel,
+                            'pathLabel' => $pathLabel,
+                            'sigSpaceTop' => $sigSpaceTop,
+                            'sigSpaceBottom' => $sigSpaceBottom,
+                            'sigSpaceLeft' => $sigSpaceLeft,
+                            'sigSpaceRight' => $sigSpaceRight,
+                        ])
                     </div>
-
-                    {{-- If signature option is "After End of Report", display signature block here inline directly after report --}}
-                    @if($signaturePosition === 'after_report' && $showSignatureThisPage)
-                        <div class="signature-inline-wrap" style="margin-top: 12px; margin-bottom: 8px; page-break-inside: avoid;">
-                            @include('lab.reports.templates.partials.signature_block', [
-                                'labSetting' => $labSetting,
-                                'printWithSignature' => $printWithSignature,
-                                'technicianSignUri' => $technicianSignUri,
-                                'pathologistSignUri' => $pathologistSignUri,
-                                'signatureLayout' => $signatureLayout,
-                                'sigHeight' => $sigHeight,
-                                'techLabel' => $techLabel,
-                                'pathLabel' => $pathLabel,
-                                'sigSpaceTop' => $sigSpaceTop,
-                                'sigSpaceBottom' => $sigSpaceBottom,
-                                'sigSpaceLeft' => $sigSpaceLeft,
-                                'sigSpaceRight' => $sigSpaceRight,
-                            ])
-                        </div>
-                    @endif
                 @endif
 
                 {{-- Bottom Container: Signatures, Lab Footer, and Disclaimer (COMMON IN ALL PAGES) --}}

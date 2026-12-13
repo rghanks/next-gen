@@ -60,6 +60,7 @@ Route::prefix('lab')->name('lab.')->group(function () {
         Route::get('results', [ResultController::class, 'index'])->name('results.index');
         Route::get('results/{order}/entry', [ResultController::class, 'entry'])->name('results.entry');
         Route::post('results/save', [ResultController::class, 'save'])->name('results.save');
+        Route::post('results/toggle-print', [ResultController::class, 'togglePrint'])->name('results.toggle-print');
         Route::post('results/acknowledge-critical', [ResultController::class, 'acknowledgeCritical'])->name('results.ack-critical');
         Route::post('results/outsource-upload', [ResultController::class, 'outsourceUpload'])->name('results.outsource-upload');
 

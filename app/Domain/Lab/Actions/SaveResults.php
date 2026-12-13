@@ -66,6 +66,7 @@ class SaveResults
             // 2. Build map of direct input values
             $rawValues = [];
             $numericValues = [];
+            $includeInPrintMap = [];
             foreach ($data['results'] as $r) {
                 $pid = (int) $r['parameter_id'];
                 $valStr = trim((string) ($r['value'] ?? ''));
@@ -79,6 +80,7 @@ class SaveResults
                 if (is_numeric($valStr)) {
                     $numericValues[$pid] = (float) $valStr;
                 }
+                $includeInPrintMap[$pid] = isset($r['include_in_print']) ? (bool) $r['include_in_print'] : true;
             }
 
             // 3. Load all parameters for this service and any expanded group component services
@@ -215,6 +217,7 @@ class SaveResults
                         'ref_high' => $range['high'],
                         'ref_text' => $range['text_range'],
                         'flag' => $flag,
+                        'include_in_print' => $includeInPrintMap[$p->id] ?? true,
                         'entered_by' => $enteredBy,
                         'entered_at' => Carbon::now(),
                         'version' => $orderItem->row_version + 1,
@@ -228,6 +231,7 @@ class SaveResults
                     'biological_reference_critical_range' => ($range['critical_low'] && $range['critical_high'])
                         ? "{$range['critical_low']} - {$range['critical_high']}"
                         : null,
+                    'include_in_print' => $includeInPrintMap[$p->id] ?? true,
                 ];
             }
 

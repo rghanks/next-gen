@@ -104,10 +104,6 @@ class LabSetting extends Model
 
     public function shouldShowSignatureOnPage(int $pageIndex, int $totalPages): bool
     {
-        if ($this->isSignatureAfterReport()) {
-            return $pageIndex === ($totalPages - 1);
-        }
-
         if (($this->signature_page_target ?? 'all_pages') === 'last_page_only') {
             return $pageIndex === ($totalPages - 1);
         }

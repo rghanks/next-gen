@@ -283,8 +283,35 @@ test('header, patient details, signatures, and footer are common across all page
     expect(substr_count($html, 'class="signature-table"'))->toBe(2);
     // 5. Footer appears on every page
     expect(substr_count($html, 'Electronically Authenticated Diagnostic Report'))->toBe(2);
-    // 6. End of report divider appears only on the final page
-    expect(substr_count($html, '*** End of Report ***'))->toBe(1);
+    // 6. End of report divider appears after each test
+    expect(substr_count($html, '*** End of Report ***'))->toBe(count($items));
 
     $setting->update(['combine_reports_on_print' => false]);
+});
+
+test('shows end of report marker after each test in both separate and combined modes', function () {
+    $createAction = app(CreateLabBill::class);
+    $order = $createAction->execute([
+        'patient_id' => $this->patient->id,
+        'items' => [
+            ['service_id' => $this->serviceA->id],
+            ['service_id' => $this->serviceB->id],
+        ],
+        'user_id' => $this->adminUser->id,
+    ]);
+
+    $report = app(ReleaseReport::class)->execute($order->id, $this->adminUser->id);
+    $order->refresh();
+
+    $renderer = app(ReportRenderer::class);
+
+    // 1. Separate mode: each test on its own page, each test concludes with End of Report
+    $htmlSeparate = $renderer->renderHtml($order, $report, true, false, null, null, null, false);
+    expect(substr_count($htmlSeparate, 'class="report-page"'))->toBe(2);
+    expect(substr_count($htmlSeparate, '*** End of Report ***'))->toBe(2);
+
+    // 2. Combined mode: both tests on single page, each test concludes with End of Report
+    $htmlCombined = $renderer->renderHtml($order, $report, true, false, null, null, null, true);
+    expect(substr_count($htmlCombined, 'class="report-page"'))->toBe(1);
+    expect(substr_count($htmlCombined, '*** End of Report ***'))->toBe(2);
 });

@@ -484,7 +484,7 @@
                                 <label class="btn {{ ($status ?? 'all') === 'completed' ? 'btn-success text-white' : 'btn-outline-success' }} px-3" for="btnStatusCompleted">Completed</label>
                             </div>
 
-                            <!-- Row 2: Source Filter Pills (All / In-House / Outsourced) -->
+                            {{-- Hidden for now: Source Filter Pills (All / In-House / Outsourced)
                             <div class="d-flex align-items-center">
                                 <div class="btn-group btn-group-sm btn-filter-group" role="group">
                                     <input type="radio" class="btn-check" name="source" id="btnSourceAll" value="all" autocomplete="off" {{ ($source ?? 'all') === 'all' ? 'checked' : '' }} onchange="$('#orders-filter-form').submit();">
@@ -495,6 +495,7 @@
                                     <input type="radio" class="btn-check" name="source" id="btnSourceOutsource" value="outsource" autocomplete="off" {{ ($source ?? 'all') === 'outsource' ? 'btn-warning text-dark' : 'btn-outline-warning' }} px-4" for="btnSourceOutsource">Outsourced</label>
                                 </div>
                             </div>
+                            --}}
 
                             <!-- Row 3: Select Services Dropdown + Search + Clear Filter + Refresh -->
                             <div class="d-flex align-items-center gap-2 flex-wrap pt-1">

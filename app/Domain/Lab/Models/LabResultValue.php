@@ -23,6 +23,7 @@ class LabResultValue extends Model
         'ref_low' => 'float',
         'ref_high' => 'float',
         'version' => 'integer',
+        'include_in_print' => 'boolean',
         'entered_at' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',

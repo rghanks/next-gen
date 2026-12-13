@@ -239,6 +239,22 @@
         box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2) !important;
     }
 
+    /* Print Checkbox & Excluded Row */
+    .row-print-excluded {
+        background-color: #f8fafc !important;
+        opacity: 0.6;
+    }
+    .row-print-excluded .param-input {
+        background-color: #f1f5f9 !important;
+        color: #64748b !important;
+    }
+    .param-print-checkbox, .check-all-print {
+        cursor: pointer;
+        width: 15px;
+        height: 15px;
+        margin: 0 !important;
+    }
+
     /* Flag Badges */
     .flag-badge {
         font-size: 10.5px;
@@ -497,12 +513,20 @@
                         </div>
                     </div>
 
+                    @php
+                        $allChecked = collect($grid['parameters'])->every(function($pData) {
+                            return $pData['existing'] ? (bool) ($pData['existing']->include_in_print ?? true) : true;
+                        });
+                    @endphp
                     <!-- Parameter Entry Table with Crisp Borders -->
                     <div class="table-responsive">
                         <table class="table-result-entry">
                             <thead>
                                 <tr>
                                     <th class="text-center" style="width: 32px;">#</th>
+                                    <th class="text-center" style="width: 44px;" title="Include parameter in print report">
+                                        <input type="checkbox" class="form-check-input check-all-print" {{ $allChecked ? 'checked' : '' }} title="Select / Unselect all for print">
+                                    </th>
                                     <th style="min-width: 200px;">Investigation / Parameter</th>
                                     <th style="width: 150px;">Result Value</th>
                                     <th style="width: 70px;">Unit</th>
@@ -517,7 +541,7 @@
                                     {{-- Only show subgroup header if this section contains multiple parameters --}}
                                     @if(count($sec['parameters']) > 1)
                                         <tr class="subgroup-header-row">
-                                            <td colspan="7">
+                                            <td colspan="8">
                                                 <i class="uil uil-layer-group text-primary me-1"></i>
                                                 <strong>{{ $sec['component_service']->service }}</strong>
                                                 @if($sec['component_service']->short_code)
@@ -534,11 +558,13 @@
                                             $range = $pData['range'];
                                             $currentVal = $existing ? $existing->display_value : '';
                                             $currentFlag = $existing ? $existing->flag : 'N';
+                                            $isPrintChecked = $existing ? (bool) ($existing->include_in_print ?? true) : true;
                                             $options = $p->options ?: ($sec['component_service']->input_attributes['options'] ?? []);
                                             $compShort = trim($sec['component_service']->short_code ?? '');
                                             $compName = trim($sec['component_service']->service ?? '');
                                         @endphp
                                         <tr data-param-id="{{ $p->id }}"
+                                            class="{{ $isPrintChecked ? '' : 'row-print-excluded' }}"
                                             data-low="{{ $range['low'] ?? '' }}"
                                             data-high="{{ $range['high'] ?? '' }}"
                                             data-crit-low="{{ $range['critical_low'] ?? '' }}"
@@ -548,6 +574,15 @@
                                             
                                             <!-- S.N. -->
                                             <td class="text-center text-muted fw-bold">{{ $globalIdx++ }}</td>
+
+                                            <!-- Print Checkbox (default checked) -->
+                                            <td class="text-center align-middle">
+                                                <input type="checkbox"
+                                                       class="form-check-input param-print-checkbox"
+                                                       data-param-id="{{ $p->id }}"
+                                                       {{ $isPrintChecked ? 'checked' : '' }}
+                                                       title="Include parameter in printed report">
+                                            </td>
 
                                             <!-- Parameter Name -->
                                             <td>
@@ -886,6 +921,82 @@
     });
 
     // ══════════════════════════════════════════════════════════════
+    // 5b. Parameter Print Checkbox & Select All Handlers
+    // ══════════════════════════════════════════════════════════════
+    $(document).on('change', '.check-all-print', function() {
+        const isChecked = $(this).prop('checked');
+        const card = $(this).closest('.item-card');
+        const itemId = card.data('item-id');
+
+        card.find('.param-print-checkbox').each(function() {
+            const cb = $(this);
+            if (cb.prop('checked') !== isChecked) {
+                cb.prop('checked', isChecked);
+                const row = cb.closest('tr');
+                if (isChecked) {
+                    row.removeClass('row-print-excluded');
+                } else {
+                    row.addClass('row-print-excluded');
+                }
+                $.ajax({
+                    url: "{{ route('lab.results.toggle-print') }}",
+                    type: 'POST',
+                    contentType: 'application/json',
+                    data: JSON.stringify({
+                        _token: $('meta[name="csrf-token"]').attr('content'),
+                        order_item_id: itemId,
+                        parameter_id: cb.data('param-id'),
+                        include_in_print: isChecked ? 1 : 0
+                    })
+                });
+            }
+        });
+
+        if (window.lisToast) {
+            window.lisToast(isChecked ? 'All parameters checked for print.' : 'All parameters unchecked for print.', isChecked ? 'info' : 'warning');
+        }
+    });
+
+    $(document).on('change', '.param-print-checkbox', function() {
+        const cb = $(this);
+        const row = cb.closest('tr');
+        const isChecked = cb.is(':checked');
+        const card = cb.closest('.item-card');
+        const itemId = card.data('item-id');
+        const paramId = cb.data('param-id');
+
+        if (isChecked) {
+            row.removeClass('row-print-excluded');
+        } else {
+            row.addClass('row-print-excluded');
+        }
+
+        const total = card.find('.param-print-checkbox').length;
+        const checked = card.find('.param-print-checkbox:checked').length;
+        card.find('.check-all-print').prop('checked', total === checked);
+
+        $.ajax({
+            url: "{{ route('lab.results.toggle-print') }}",
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                _token: $('meta[name="csrf-token"]').attr('content'),
+                order_item_id: itemId,
+                parameter_id: paramId,
+                include_in_print: isChecked ? 1 : 0
+            }),
+            success: function(res) {
+                if (window.lisToast) {
+                    window.lisToast(res.message, isChecked ? 'info' : 'warning');
+                }
+            },
+            error: function(xhr) {
+                console.error('Error updating print preference', xhr);
+            }
+        });
+    });
+
+    // ══════════════════════════════════════════════════════════════
     // 6. Save Card Results Helper
     // ══════════════════════════════════════════════════════════════
     function saveCardResults(card, onSuccess, onError, onComplete) {
@@ -895,13 +1006,19 @@
         const results = [];
         let hasAnyValue = false;
         card.find('.param-input').each(function() {
-            const val = $(this).val();
+            const input = $(this);
+            const val = input.val();
+            const row = input.closest('tr');
+            const printCheck = row.find('.param-print-checkbox');
+            const isPrintChecked = printCheck.length ? printCheck.is(':checked') : true;
+
             if (val !== null && val !== undefined && String(val).trim() !== '') {
                 hasAnyValue = true;
             }
             results.push({
-                parameter_id: $(this).data('param-id'),
-                value: val
+                parameter_id: input.data('param-id'),
+                value: val,
+                include_in_print: isPrintChecked ? 1 : 0
             });
         });
 

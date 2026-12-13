@@ -9,6 +9,7 @@ use App\Domain\Lab\Models\LabCriticalAcknowledgement;
 use App\Domain\Lab\Models\LabOrder;
 use App\Domain\Lab\Models\LabOrderItem;
 use App\Domain\Lab\Models\LabParameter;
+use App\Domain\Lab\Models\LabResultValue;
 use App\Domain\Lab\Services\FormulaEvaluator;
 use App\Domain\Lab\Services\PriceResolver;
 use App\Domain\Lab\Services\ReferenceRangeResolver;
@@ -271,6 +272,7 @@ class ResultController extends Controller
             'results' => ['required', 'array'],
             'results.*.parameter_id' => ['required', 'integer'],
             'results.*.value' => ['nullable'],
+            'results.*.include_in_print' => ['nullable', 'boolean'],
         ]);
 
         $user = $request->user();
@@ -289,6 +291,42 @@ class ResultController extends Controller
             'new_version' => $result['order_item']->row_version,
             'delta_alerts' => $result['delta_alerts'],
             'critical_count' => $result['critical_count'],
+        ]);
+    }
+
+    /**
+     * Live toggle parameter include in print flag.
+     */
+    public function togglePrint(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'order_item_id' => ['required', 'integer', 'exists:lab_order_items,id'],
+            'parameter_id' => ['required', 'integer', 'exists:lab_parameters,id'],
+            'include_in_print' => ['required', 'boolean'],
+        ]);
+
+        $orderItem = LabOrderItem::findOrFail($data['order_item_id']);
+        $param = LabParameter::findOrFail($data['parameter_id']);
+
+        $resVal = LabResultValue::firstOrNew([
+            'order_item_id' => $orderItem->id,
+            'parameter_id' => $param->id,
+        ]);
+
+        $resVal->include_in_print = (bool) $data['include_in_print'];
+        if (! $resVal->exists) {
+            $resVal->unit = $param->unit;
+            $resVal->flag = 'N';
+            $resVal->entered_by = $request->user()?->id ?: 1;
+            $resVal->entered_at = Carbon::now();
+            $resVal->version = $orderItem->row_version;
+        }
+        $resVal->save();
+
+        return response()->json([
+            'success' => true,
+            'include_in_print' => $resVal->include_in_print,
+            'message' => $resVal->include_in_print ? 'Parameter included in print.' : 'Parameter excluded from print.',
         ]);
     }
 

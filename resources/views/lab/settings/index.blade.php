@@ -360,7 +360,7 @@
                                 <option value="all_pages" {{ ($setting->signature_page_target ?? 'all_pages') === 'all_pages' ? 'selected' : '' }}>On Every Page</option>
                                 <option value="last_page_only" {{ ($setting->signature_page_target ?? 'all_pages') === 'last_page_only' ? 'selected' : '' }}>On Last Page Only</option>
                             </select>
-                            <small class="text-muted" style="font-size: 10px;">Note: 'After End of Report' mode always prints on the last page.</small>
+                            <small class="text-muted" style="font-size: 10px;">Choose whether signatures appear on every page or only on the final page.</small>
                         </div>
 
                         <div class="col-md-4">

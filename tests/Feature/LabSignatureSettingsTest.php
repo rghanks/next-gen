@@ -119,6 +119,32 @@ class LabSignatureSettingsTest extends TestCase
         $this->assertStringContainsString('Doctor In-Charge', $html);
         $this->assertStringContainsString('padding-top: 15mm;', $html);
         $this->assertStringContainsString('padding-left: 14mm;', $html);
+        $this->assertStringContainsString('padding-right: 14mm;', $html);
         $this->assertStringContainsString('*** End of Report ***', $html);
+
+        // Also test PDF binary generation with DomPDF to ensure rendering without exceptions
+        $pdfRes = $renderer->renderAndStorePdf($order, $report, true, null, null, 'verify_pdf_test');
+        $this->assertNotEmpty($pdfRes['path']);
+        $this->assertNotEmpty($pdfRes['sha256']);
+    }
+
+    public function test_after_report_signature_appears_on_each_page_when_configured(): void
+    {
+        $setting = LabSetting::current(true);
+        $setting->update([
+            'print_with_signature' => true,
+            'signature_position' => 'after_report',
+            'signature_page_target' => 'all_pages',
+        ]);
+
+        $this->assertTrue($setting->shouldShowSignatureOnPage(0, 2));
+        $this->assertTrue($setting->shouldShowSignatureOnPage(1, 2));
+
+        $setting->update([
+            'signature_page_target' => 'last_page_only',
+        ]);
+
+        $this->assertFalse($setting->shouldShowSignatureOnPage(0, 2));
+        $this->assertTrue($setting->shouldShowSignatureOnPage(1, 2));
     }
 }

@@ -25,31 +25,72 @@ class CreateOrUpdateLabTest
             $isCreate = $test === null;
             $service = $test ?? new HospitalService;
 
-            $isGroup = isset($data['is_group']) ? (bool) $data['is_group'] : (bool) ($service->is_group ?? false);
+            if (! empty($data['service_status'])) {
+                $isGroup = $data['service_status'] === 'group';
+                $isSubgroup = $data['service_status'] === 'subgroup';
+            } else {
+                $isGroup = isset($data['is_group']) ? (bool) $data['is_group'] : (bool) ($service->is_group ?? false);
+                $isSubgroup = (bool) ($service->is_subgroup ?? false);
+            }
             $groupAttributes = is_array($service->group_attributes) ? $service->group_attributes : [];
 
             $department = (string) ($data['department'] ?? ($groupAttributes['group'] ?? 'Clinical Pathology'));
             $tat = (int) ($data['tat'] ?? ($groupAttributes['tat'] ?? 60));
             $reportTime = (int) ($data['report_time'] ?? ($groupAttributes['report_time'] ?? 24));
 
-            // Specimen and container payload
+            // Specimen and container payload (supports multi-row sample[] or single fields)
             $sampleData = $groupAttributes['sample'] ?? [];
-            $specimenType = strtoupper((string) ($data['specimen_type'] ?? ($sampleData['sample_type'][0] ?? 'BLOOD')));
-            $container = strtoupper((string) ($data['container'] ?? ($sampleData['vial'][0] ?? 'EDTA')));
-            $quantity = (float) ($data['sample_quantity'] ?? ($sampleData['quantity'][0] ?? 2.0));
-            $unit = (string) ($data['sample_unit'] ?? ($sampleData['unit'][0] ?? 'mL'));
+            if (! empty($data['sample']) && is_array($data['sample']) && ! empty($data['sample']['sample_type'])) {
+                $sampleTypes = array_values(array_map(fn ($v) => strtoupper((string) $v), $data['sample']['sample_type'] ?? []));
+                $vials = array_values(array_map(fn ($v) => strtoupper((string) $v), $data['sample']['vial'] ?? []));
+                $quantities = array_values(array_map(fn ($v) => (float) ($v ?? 2.0), $data['sample']['quantity'] ?? []));
+                $units = array_values(array_map(fn ($v) => (string) ($v ?? 'mL'), $data['sample']['unit'] ?? []));
+
+                $specimenType = $sampleTypes[0] ?? 'BLOOD';
+                $container = $vials[0] ?? 'EDTA';
+                $quantity = $quantities[0] ?? 2.0;
+                $unit = $units[0] ?? 'mL';
+
+                $groupAttributes['sample'] = [
+                    'sample_type' => $sampleTypes,
+                    'vial' => $vials,
+                    'quantity' => $quantities,
+                    'unit' => $units,
+                ];
+            } else {
+                $specimenType = strtoupper((string) ($data['specimen_type'] ?? ($sampleData['sample_type'][0] ?? 'BLOOD')));
+                $container = strtoupper((string) ($data['container'] ?? ($sampleData['vial'][0] ?? 'EDTA')));
+                $quantity = (float) ($data['sample_quantity'] ?? ($sampleData['quantity'][0] ?? 2.0));
+                $unit = (string) ($data['sample_unit'] ?? ($sampleData['unit'][0] ?? 'mL'));
+
+                $groupAttributes['sample'] = [
+                    'sample_type' => [$specimenType],
+                    'vial' => [$container],
+                    'quantity' => [$quantity],
+                    'unit' => [$unit],
+                ];
+            }
             $storageInstruction = (string) ($data['storage_instruction'] ?? ($groupAttributes['sample_storage_instruction'] ?? '2 - 8°C'));
 
             $groupAttributes['group'] = $department;
             $groupAttributes['tat'] = $tat;
             $groupAttributes['report_time'] = $reportTime;
-            $groupAttributes['sample'] = [
-                'sample_type' => [$specimenType],
-                'vial' => [$container],
-                'quantity' => [$quantity],
-                'unit' => [$unit],
-            ];
             $groupAttributes['sample_storage_instruction'] = $storageInstruction;
+            if (array_key_exists('print_unit_on_report', $data)) {
+                $groupAttributes['print_unit_on_report'] = (bool) $data['print_unit_on_report'];
+            }
+            if (array_key_exists('print_biological_ref_on_report', $data)) {
+                $groupAttributes['print_biological_ref_on_report'] = (bool) $data['print_biological_ref_on_report'];
+            }
+            if (array_key_exists('single_page_print', $data)) {
+                $groupAttributes['single_page_print'] = (bool) $data['single_page_print'];
+            }
+            if (array_key_exists('is_outsource', $data)) {
+                $groupAttributes['is_outsource'] = (bool) $data['is_outsource'];
+            }
+            if (array_key_exists('item_cost', $data) && $data['item_cost'] !== null) {
+                $groupAttributes['item_cost'] = (float) $data['item_cost'];
+            }
 
             $shortCode = trim((string) ($data['short_code'] ?? ''));
             if ($shortCode === '') {
@@ -65,7 +106,7 @@ class CreateOrUpdateLabTest
             $service->flag = $isGroup ? 'lab_package' : 'test';
             $service->sub_flag = 'lab';
             $service->is_group = $isGroup;
-            $service->is_subgroup = false;
+            $service->is_subgroup = $isSubgroup;
             $service->active = isset($data['active']) ? (int) $data['active'] : ($service->active ?? 1);
             $service->spec_id = 1; // Default department ID
             $service->loinc_code = (string) ($data['loinc_code'] ?? ($service->loinc_code ?? ''));
@@ -73,13 +114,20 @@ class CreateOrUpdateLabTest
             $service->save();
 
             // 1. Group components sync
-            if ($isGroup && isset($data['component_ids']) && is_array($data['component_ids'])) {
+            if (($isGroup || $isSubgroup) && (! empty($data['sync_components']) || (isset($data['component_ids']) && is_array($data['component_ids'])))) {
+                $componentIds = isset($data['component_ids']) && is_array($data['component_ids'])
+                    ? array_values(array_unique(array_map('intval', $data['component_ids'])))
+                    : [];
+
                 InvestigationGroupTestIndex::where('group_id', $service->id)->delete();
                 $seq = 1;
-                foreach ($data['component_ids'] as $childId) {
+                foreach ($componentIds as $childId) {
+                    if ($childId <= 0 || $childId === (int) $service->id) {
+                        continue;
+                    }
                     InvestigationGroupTestIndex::create([
                         'group_id' => $service->id,
-                        'test_id' => (int) $childId,
+                        'test_id' => $childId,
                         'sequence_no' => $seq++,
                         'is_active' => 1,
                     ]);
@@ -129,9 +177,11 @@ class CreateOrUpdateLabTest
                 }
             }
 
-            // 3. Dual-write pricing
-            $baseCharge = (float) ($data['base_charge'] ?? 100.0);
-            if ($baseCharge >= 0) {
+            // 3. Dual-write pricing (only when explicitly provided or creating a new test)
+            $hasBaseCharge = array_key_exists('base_charge', $data) && $data['base_charge'] !== null && $data['base_charge'] !== '';
+            if ($hasBaseCharge || $isCreate) {
+                $baseCharge = $hasBaseCharge ? (float) $data['base_charge'] : 100.0;
+                if ($baseCharge >= 0) {
                 // Legacy hospital_service_charges
                 HospitalServiceCharge::updateOrCreate(
                     [
@@ -154,15 +204,16 @@ class CreateOrUpdateLabTest
                     ['name' => 'General Payer Price List', 'is_active' => true]
                 );
 
-                LabPriceListItem::updateOrCreate(
-                    [
-                        'price_list_id' => $generalList->id,
-                        'service_id' => $service->id,
-                    ],
-                    [
-                        'charge' => $baseCharge,
-                    ]
-                );
+                    LabPriceListItem::updateOrCreate(
+                        [
+                            'price_list_id' => $generalList->id,
+                            'service_id' => $service->id,
+                        ],
+                        [
+                            'charge' => $baseCharge,
+                        ]
+                    );
+                }
             }
 
             return $service;

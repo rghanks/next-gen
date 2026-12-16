@@ -59,8 +59,8 @@ class SaveResults
             }
 
             $patient = $order->patient;
-            $ageInDays = $patient ? $this->rangeResolver->calculateAgeInDays((int) $patient->age) : 365 * 30;
-            $sex = $patient ? (string) $patient->sex : 'both';
+            $ageInDays = $this->rangeResolver->resolveAgeInDaysForPatient($patient);
+            $sex = $this->rangeResolver->normalizeSex($patient ? (string) $patient->sex : 'both');
             $enteredBy = $data['entered_by'];
 
             // 2. Build map of direct input values
@@ -90,12 +90,16 @@ class SaveResults
                 $serviceIds[] = $orderItem->service_id;
             }
 
-            $parameters = LabParameter::whereIn('service_id', $serviceIds)
+            $parameters = LabParameter::with('service')
+                ->whereIn('service_id', $serviceIds)
                 ->orderBy('sort_order')
                 ->get();
 
             if ($parameters->isEmpty()) {
                 foreach ($componentServices as $cs) {
+                    if (LabParameter::withTrashed()->where('service_id', $cs->id)->exists()) {
+                        continue;
+                    }
                     $p = LabParameter::firstOrCreate(
                         ['service_id' => $cs->id, 'short_code' => $cs->short_code ?: 'VAL_'.$cs->id],
                         ['name' => $cs->service, 'input_type' => 'numeric']
@@ -182,13 +186,18 @@ class SaveResults
                 $range = $this->rangeResolver->resolve($p, $ageInDays, $sex);
 
                 // Compute Flag (N, L, H, LL, HH, A)
+                $optionsState = is_array($p->options_state) && ! empty($p->options_state)
+                    ? $p->options_state
+                    : (is_array($p->service?->input_attributes) ? ($p->service->input_attributes['options_state'] ?? null) : null);
+
                 $flag = $this->flagCalculator->calculate(
                     $numVal,
                     $range['low'],
                     $range['high'],
                     $range['critical_low'],
                     $range['critical_high'],
-                    $textVal
+                    $textVal,
+                    $optionsState
                 );
 
                 if (in_array($flag, ['LL', 'HH'], true)) {

@@ -966,13 +966,7 @@
                     return;
                 }
 
-                if (!regPhone) {
-                    window.lisToast('Please enter mobile number.', 'warning');
-                    $('#reg_phone').focus();
-                    return;
-                }
-
-                if (regPhone.length !== 10) {
+                if (regPhone && regPhone.length !== 10) {
                     window.lisToast('Mobile number must be exactly 10 digits.', 'warning');
                     $('#reg_phone').focus();
                     return;
@@ -982,7 +976,7 @@
                     name: regName,
                     age: regAge,
                     sex: regSex,
-                    phone: regPhone
+                    phone: regPhone || null
                 };
             }
 

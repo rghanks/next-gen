@@ -17,9 +17,16 @@ class SaveTestPricing
      *
      * @param  array<string, float|int|numeric-string>  $pricingMap  [ 'general' => 350.0, 'tpa' => 300.0, ... ]
      */
-    public function execute(HospitalService $service, array $pricingMap, float $itemCost = 0.0): HospitalService
+    public function execute(HospitalService $service, array $pricingMap, ?float $itemCost = null): HospitalService
     {
-        return DB::transaction(function () use ($service, $pricingMap) {
+        return DB::transaction(function () use ($service, $pricingMap, $itemCost) {
+            if ($itemCost !== null) {
+                $groupAttrs = is_array($service->group_attributes) ? $service->group_attributes : [];
+                $groupAttrs['item_cost'] = $itemCost;
+                $service->group_attributes = $groupAttrs;
+                $service->save();
+            }
+
             $generalPrice = (float) ($pricingMap['general'] ?? 0.0);
 
             // 1. Dual-write to legacy hospital_service_charges

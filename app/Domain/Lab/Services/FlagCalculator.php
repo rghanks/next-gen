@@ -22,11 +22,23 @@ class FlagCalculator
         ?float $high,
         ?float $criticalLow = null,
         ?float $criticalHigh = null,
-        ?string $textValue = null
+        ?string $textValue = null,
+        ?array $optionsState = null
     ): string {
         if ($numericValue === null) {
-            if ($textValue !== null && in_array(strtoupper(trim($textValue)), ['POSITIVE', 'REACTIVE', 'PRESENT', 'ABNORMAL'], true)) {
-                return 'A';
+            if ($textValue !== null) {
+                $trimmed = trim($textValue);
+                if (is_array($optionsState) && ! empty($optionsState)) {
+                    foreach ($optionsState as $optKey => $state) {
+                        if (strcasecmp((string) $optKey, $trimmed) === 0) {
+                            return strtolower((string) $state) === 'abnormal' ? 'A' : 'N';
+                        }
+                    }
+                }
+
+                if (in_array(strtoupper($trimmed), ['POSITIVE', 'REACTIVE', 'PRESENT', 'ABNORMAL'], true)) {
+                    return 'A';
+                }
             }
 
             return 'N';

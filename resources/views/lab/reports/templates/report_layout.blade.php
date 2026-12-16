@@ -745,6 +745,62 @@
                                 </tr>
                             @endif
 
+                            @php
+                                $isWidalReport = $vals->isNotEmpty() && stripos((string) ($item->service?->service ?? ''), 'widal') !== false;
+                            @endphp
+
+                            @if($isWidalReport)
+                                @php
+                                    $widalDilutions = [
+                                        '1/20' => '1:20',
+                                        '1/40' => '1:40',
+                                        '1/80' => '1:80',
+                                        '1/160' => '1:160',
+                                        '1/320' => '1:320',
+                                        '1/640' => '1:640',
+                                    ];
+                                    $widalKeys = array_keys($widalDilutions);
+                                    $widalPositive = $vals->contains(fn($v) => in_array($v->flag, ['H', 'HH', 'L', 'LL', 'A'], true));
+                                @endphp
+                                <tr>
+                                    <td colspan="4" style="padding: 6px 4px; border: none !important; background: transparent !important;">
+                                        <div style="font-weight: 700; font-size: 10px; color: #0f172a; margin-bottom: 5px; letter-spacing: 0.3px;">
+                                            WIDAL TEST REPORT:
+                                        </div>
+                                        <table style="width: 100%; border-collapse: collapse; font-size: 10px;">
+                                            <thead>
+                                                <tr>
+                                                    <th style="text-align: left; padding: 4px 6px; border-bottom: 1px solid #cbd5e1; width: 28%;"></th>
+                                                    @foreach($widalDilutions as $dLabel)
+                                                        <th style="text-align: center; padding: 4px 6px; border-bottom: 1px solid #cbd5e1; font-weight: 700; width: 12%;">{{ $dLabel }}</th>
+                                                    @endforeach
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @foreach($vals as $wVal)
+                                                    @php
+                                                        $wName = $wVal->parameter?->name ?: ('Parameter #' . $wVal->parameter_id);
+                                                        $normVal = str_replace(':', '/', trim((string) $wVal->display_value));
+                                                        $matchedCol = array_search($normVal, $widalKeys, true);
+                                                    @endphp
+                                                    <tr>
+                                                        <td style="padding: 4px 6px; font-weight: 700; color: #000;">{{ $wName }}</td>
+                                                        @foreach($widalKeys as $cIdx => $dKey)
+                                                            @php $isPlus = ($matchedCol !== false && $cIdx <= $matchedCol); @endphp
+                                                            <td style="text-align: center; padding: 4px 6px; font-weight: {{ $isPlus ? '700' : '400' }}; color: {{ $isPlus ? '#000' : '#475569' }};">
+                                                                {{ $isPlus ? '+' : '-' }}
+                                                            </td>
+                                                        @endforeach
+                                                    </tr>
+                                                @endforeach
+                                            </tbody>
+                                        </table>
+                                        <div style="margin-top: 8px; font-size: 10.5px; color: #000;">
+                                            <strong>Opinion:</strong> Widal test is <strong>{{ $widalPositive ? 'POSITIVE' : 'NEGATIVE' }}.</strong>
+                                        </div>
+                                    </td>
+                                </tr>
+                            @else
                             <!-- Parameters for this Test -->
                             @forelse($vals as $idx => $val)
                                 @php
@@ -765,7 +821,16 @@
                                         $refDisplay = '-';
                                     }
 
-                                    $unitDisplay = $val->unit ?: ($val->parameter?->unit ?: '');
+                                    $itemGA = is_array($item->service?->group_attributes)
+                                        ? $item->service->group_attributes
+                                        : (json_decode((string) $item->service?->group_attributes, true) ?: []);
+                                    $printUnitFlag = array_key_exists('print_unit_on_report', $itemGA) ? (bool) $itemGA['print_unit_on_report'] : true;
+                                    $printBioRefFlag = array_key_exists('print_biological_ref_on_report', $itemGA) ? (bool) $itemGA['print_biological_ref_on_report'] : true;
+
+                                    $unitDisplay = $printUnitFlag ? ($val->unit ?: ($val->parameter?->unit ?: '')) : '';
+                                    if (! $printBioRefFlag) {
+                                        $refDisplay = '';
+                                    }
                                     $rowZebra = ($idx % 2 === 0) ? 'row-even' : 'row-odd';
                                     $paramName = $val->parameter?->name ?: 'Parameter #' . $val->parameter_id;
                                 @endphp
@@ -795,9 +860,66 @@
                                     </td>
                                 </tr>
                             @endforelse
+                            @endif
 
-                            {{-- End of Report Marker after each completed test --}}
+                            {{-- Test Interpretation Template (Normal / Abnormal) & End of Report Marker --}}
                             @if($isLastChunk)
+                                @php
+                                    $renderedTplServices = [];
+                                    $tplBlocks = [];
+
+                                    // 1. Check component test templates (for group panels like Widal -> S. Typhi O)
+                                    foreach ($vals->groupBy(fn($v) => $v->parameter?->service_id ?: 0) as $compSvcId => $compVals) {
+                                        if (! $compSvcId) continue;
+                                        $compSvc = $compVals->first()?->parameter?->service;
+                                        if (! $compSvc) continue;
+                                        $compIA = is_array($compSvc->input_attributes)
+                                            ? $compSvc->input_attributes
+                                            : (json_decode((string) $compSvc->input_attributes, true) ?: []);
+                                        $isCompAbn = $compVals->contains(fn($v) => in_array($v->flag, ['H', 'HH', 'L', 'LL', 'A'], true));
+                                        $cTpl = $isCompAbn
+                                            ? ($compIA['template']['abnormal'] ?? '')
+                                            : ($compIA['template']['normal'] ?? '');
+                                        if (trim(strip_tags((string) $cTpl)) !== '') {
+                                            $renderedTplServices[] = (int) $compSvcId;
+                                            $tplBlocks[] = [
+                                                'label' => ($compSvcId !== (int) $item->service_id) ? $compSvc->service : null,
+                                                'html' => (strip_tags((string) $cTpl) === (string) $cTpl) ? nl2br(e((string) $cTpl)) : (string) $cTpl,
+                                            ];
+                                        }
+                                    }
+
+                                    // 2. Also check the parent/single item service itself if not already rendered
+                                    if ($item->service && ! in_array((int) $item->service_id, $renderedTplServices, true)) {
+                                        $srvIA = is_array($item->service->input_attributes)
+                                            ? $item->service->input_attributes
+                                            : (json_decode((string) $item->service->input_attributes, true) ?: []);
+                                        $anyAbnormalInTest = $vals->contains(fn($v) => in_array($v->flag, ['H', 'HH', 'L', 'LL', 'A'], true));
+                                        $tplText = $anyAbnormalInTest
+                                            ? ($srvIA['template']['abnormal'] ?? '')
+                                            : ($srvIA['template']['normal'] ?? '');
+                                        if (trim(strip_tags((string) $tplText)) !== '') {
+                                            $tplBlocks[] = [
+                                                'label' => null,
+                                                'html' => (strip_tags((string) $tplText) === (string) $tplText) ? nl2br(e((string) $tplText)) : (string) $tplText,
+                                            ];
+                                        }
+                                    }
+                                @endphp
+                                @if(!empty($tplBlocks))
+                                    <tr>
+                                        <td colspan="4" style="padding: 5px 6px; font-size: 9.5px; color: #334155; background: #f8fafc; border-top: 1px dashed #cbd5e1;">
+                                            @foreach($tplBlocks as $tb)
+                                                <div style="{{ !$loop->last ? 'margin-bottom: 3px;' : '' }}">
+                                                    @if($tb['label'])
+                                                        <strong style="color: #0f172a;">{{ $tb['label'] }}:</strong>
+                                                    @endif
+                                                    {!! $tb['html'] !!}
+                                                </div>
+                                            @endforeach
+                                        </td>
+                                    </tr>
+                                @endif
                                 <tr class="test-end-row" style="page-break-inside: avoid;">
                                     <td colspan="4" style="text-align: center; border: none !important; padding: 4px 0 6px 0 !important; background: transparent !important;">
                                         <div class="test-end-divider">

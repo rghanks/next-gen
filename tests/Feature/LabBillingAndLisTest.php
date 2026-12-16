@@ -938,3 +938,51 @@ test('19. walkin registration generates sequential uhid and compact specimen bar
     expect($specimen2)->not->toBeNull();
     expect($specimen2->barcode)->toMatch('/^SMP-\d+$/');
 });
+
+test('20. walkin registration allows optional mobile number on billing store', function () {
+    $user = User::firstOrCreate(
+        ['username' => 'billing_clerk'],
+        ['name' => 'Billing Clerk', 'email' => 'billing_clerk@test.local', 'password' => bcrypt('secret')]
+    );
+    $permission = \Spatie\Permission\Models\Permission::findOrCreate('lab.bill.create', 'web');
+    $user->givePermissionTo($permission);
+    $this->actingAs($user);
+
+    $response = $this->postJson(route('lab.api.billing.store'), [
+        'walkin' => [
+            'name' => 'No Mobile Patient',
+            'age' => 40,
+            'sex' => 'male',
+            'phone' => '',
+        ],
+        'referral_doctor' => 'Self',
+        'items' => [
+            ['service_id' => $this->serviceA->id, 'discount' => 0],
+        ],
+        'payments' => [
+            ['payment_mode' => 'cash', 'amount' => 350],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonPath('success', true);
+
+    $patient = Patient::where('Fname', 'No')->where('Lname', 'Mobile Patient')->first();
+    expect($patient)->not->toBeNull();
+    expect($patient->mobile_no)->toBeNull();
+
+    // Invalid partial phone number should still be rejected
+    $invalidResponse = $this->postJson(route('lab.api.billing.store'), [
+        'walkin' => [
+            'name' => 'Bad Mobile Patient',
+            'age' => 40,
+            'sex' => 'male',
+            'phone' => '12345',
+        ],
+        'referral_doctor' => 'Self',
+        'items' => [
+            ['service_id' => $this->serviceA->id, 'discount' => 0],
+        ],
+    ]);
+
+    $invalidResponse->assertStatus(422)->assertJsonValidationErrors(['walkin.phone']);
+});

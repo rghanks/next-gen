@@ -273,7 +273,7 @@
         border: 1px solid #cbd5e1;
     }
 
-    .flag-l, .flag-h {
+    .flag-l, .flag-h, .flag-a {
         background-color: #fef3c7;
         color: #b45309;
         border: 1px solid #fcd34d;
@@ -419,7 +419,19 @@
                     <div class="d-flex align-items-center gap-2 flex-wrap mt-1">
                         <span class="info-pill"><i class="uil uil-bill me-1 text-primary"></i>Bill:<strong>#{{ $order->bill?->bill_number ?: ($order->bill_id ?: $order->id) }}</strong></span>
                         <span class="info-pill"><i class="uil uil-user me-1 text-teal"></i>UHID:<strong>#{{ $patient?->uhid ?: $patient?->id ?: 'N/A' }}</strong></span>
-                        <span class="info-pill"><i class="uil uil-calendar-alt me-1 text-secondary"></i>Age/Sex:<strong>{{ $patient?->age }}Y / {{ strtoupper($patient?->sex ?? 'M') }}</strong></span>
+                        @php
+                            $resolvedDays = $ageInDays ?? (($patient?->age ?? 30) * 365);
+                            if ($resolvedDays <= 30) {
+                                $displayAgeStr = $resolvedDays . 'D';
+                            } elseif ($resolvedDays < 365) {
+                                $displayAgeStr = floor($resolvedDays / 30) . 'M';
+                            } else {
+                                $displayAgeStr = ($patient?->age ?: floor($resolvedDays / 365)) . 'Y';
+                            }
+                            $bracketLabel = $ageBracket['name'] ?? 'Adult';
+                            $sexLabel = ucfirst($patientSex ?? ($patient?->sex ?: 'both'));
+                        @endphp
+                        <span class="info-pill"><i class="uil uil-calendar-alt me-1 text-secondary"></i>Age/Sex:<strong>{{ $displayAgeStr }} / {{ strtoupper($patient?->sex ?? 'M') }}</strong> <span class="badge bg-primary-subtle text-primary ms-1 py-0 px-1" style="font-size: 9.5px;">{{ $bracketLabel }}</span></span>
                         @if($patient?->mobile_no)
                             <span class="info-pill"><i class="uil uil-phone me-1 text-secondary"></i>Mobile:<strong>{{ $patient->mobile_no }}</strong></span>
                         @endif
@@ -533,6 +545,9 @@
                                     <th style="min-width: 170px;">Biological Reference Range</th>
                                     <th class="text-center" style="width: 55px;">Flag</th>
                                     <th class="text-center" style="width: 75px;">Status</th>
+                                    @if(!empty($isAdmin))
+                                        <th class="text-center" style="width: 74px;">Admin</th>
+                                    @endif
                                 </tr>
                             </thead>
                             <tbody>
@@ -540,8 +555,8 @@
                                 @foreach($grid['sections'] as $sec)
                                     {{-- Only show subgroup header if this section contains multiple parameters --}}
                                     @if(count($sec['parameters']) > 1)
-                                        <tr class="subgroup-header-row">
-                                            <td colspan="8">
+                                        <tr class="subgroup-header-row" data-component-service-id="{{ $sec['component_service']->id }}">
+                                            <td colspan="{{ !empty($isAdmin) ? 9 : 8 }}">
                                                 <i class="uil uil-layer-group text-primary me-1"></i>
                                                 <strong>{{ $sec['component_service']->service }}</strong>
                                                 @if($sec['component_service']->short_code)
@@ -560,11 +575,37 @@
                                             $currentFlag = $existing ? $existing->flag : 'N';
                                             $isPrintChecked = $existing ? (bool) ($existing->include_in_print ?? true) : true;
                                             $options = $p->options ?: ($sec['component_service']->input_attributes['options'] ?? []);
+                                            $optionsState = $p->options_state ?: ($sec['component_service']->input_attributes['options_state'] ?? []);
+                                            $compAttrs = is_array($sec['component_service']->input_attributes) ? $sec['component_service']->input_attributes : (json_decode((string) $sec['component_service']->input_attributes, true) ?: []);
+                                            $inputEl = $compAttrs['input_element'] ?? (!empty($options) ? 'select' : 'input');
+                                            $minLimit = $compAttrs['input_min_range'] ?? '';
+                                            $maxLimit = $compAttrs['input_max_range'] ?? '';
+                                            if (! $existing && $currentVal === '') {
+                                                $currentVal = !empty($options) ? ($compAttrs['default_select_value'] ?? '') : ($compAttrs['default_value'] ?? '');
+                                            }
                                             $compShort = trim($sec['component_service']->short_code ?? '');
                                             $compName = trim($sec['component_service']->service ?? '');
                                         @endphp
                                         <tr data-param-id="{{ $p->id }}"
-                                            class="{{ $isPrintChecked ? '' : 'row-print-excluded' }}"
+                                            class="param-row {{ $isPrintChecked ? '' : 'row-print-excluded' }}"
+                                            data-component-service-id="{{ $sec['component_service']->id }}"
+                                            data-component-name="{{ $sec['component_service']->service }}"
+                                            data-group-name="{{ $service?->service ?: 'this group' }}"
+                                            data-param-name="{{ $p->name }}"
+                                            data-input-type="{{ !empty($options) ? 'options' : $p->input_type }}"
+                                            data-input-element="{{ $inputEl }}"
+                                            data-default-value="{{ $compAttrs['default_value'] ?? '' }}"
+                                            data-default-select-value="{{ $compAttrs['default_select_value'] ?? '' }}"
+                                            data-min-limit="{{ $minLimit }}"
+                                            data-max-limit="{{ $maxLimit }}"
+                                            data-bio-ref-type="{{ $compAttrs['biological_reference_type'] ?? 'within_range' }}"
+                                            data-template-normal="{{ $compAttrs['template']['normal'] ?? '' }}"
+                                            data-template-abnormal="{{ $compAttrs['template']['abnormal'] ?? '' }}"
+                                            data-options='@json($options)'
+                                            data-options-state='@json($optionsState)'
+                                            data-master-url="{{ route('lab.masters.tests.edit', $sec['component_service']->id) }}"
+                                            data-unit="{{ $p->unit ?? '' }}"
+                                            data-text-range="{{ $range['text_range'] ?? '' }}"
                                             data-low="{{ $range['low'] ?? '' }}"
                                             data-high="{{ $range['high'] ?? '' }}"
                                             data-crit-low="{{ $range['critical_low'] ?? '' }}"
@@ -573,7 +614,7 @@
                                             data-decimals="{{ $p->decimal_places ?? 2 }}">
                                             
                                             <!-- S.N. -->
-                                            <td class="text-center text-muted fw-bold">{{ $globalIdx++ }}</td>
+                                            <td class="text-center text-muted fw-bold param-sn-cell">{{ $globalIdx++ }}</td>
 
                                             <!-- Print Checkbox (default checked) -->
                                             <td class="text-center align-middle">
@@ -603,17 +644,27 @@
                                             </td>
 
                                             <!-- Result Value Input -->
-                                            <td>
+                                            <td class="param-value-cell">
                                                 @if(!empty($options))
-                                                    <select class="form-select param-input" data-param-id="{{ $p->id }}" data-short-code="{{ $p->short_code }}" data-param-name="{{ $p->name }}" aria-label="{{ $p->name }}">
+                                                    <select class="form-select param-input" data-param-id="{{ $p->id }}" data-short-code="{{ $p->short_code }}" data-param-name="{{ $p->name }}" data-options-state='@json($optionsState)' aria-label="{{ $p->name }}">
                                                         <option value="">-- Select --</option>
                                                         @foreach($options as $opt)
                                                             <option value="{{ $opt }}" {{ (string)$currentVal === (string)$opt ? 'selected' : '' }}>{{ $opt }}</option>
                                                         @endforeach
                                                     </select>
+                                                @elseif($inputEl === 'textarea')
+                                                    <textarea rows="2"
+                                                              class="form-control param-input"
+                                                              data-param-id="{{ $p->id }}"
+                                                              data-short-code="{{ $p->short_code }}"
+                                                              data-param-name="{{ $p->name }}"
+                                                              placeholder="Enter notes / description..."
+                                                              aria-label="{{ $p->name }}">{{ $currentVal }}</textarea>
                                                 @else
                                                     <input type="{{ $p->input_type === 'numeric' ? 'number' : 'text' }}"
                                                            step="any"
+                                                           @if($p->input_type === 'numeric' && $minLimit !== '') min="{{ $minLimit }}" @endif
+                                                           @if($p->input_type === 'numeric' && $maxLimit !== '') max="{{ $maxLimit }}" @endif
                                                            class="form-control param-input {{ $p->formula ? 'formula-target' : '' }}"
                                                            data-param-id="{{ $p->id }}"
                                                            data-short-code="{{ $p->short_code }}"
@@ -625,13 +676,13 @@
                                             </td>
 
                                             <!-- Unit -->
-                                            <td class="text-muted fw-medium">{{ $p->unit ?: '-' }}</td>
+                                            <td class="text-muted fw-medium param-unit-cell">{{ $p->unit ?: '-' }}</td>
 
                                             <!-- Biological Reference Range -->
-                                            <td>
-                                                <span class="text-dark">{{ $range['text_range'] ?: ($range['low'] !== null && $range['high'] !== null ? $range['low'] . ' - ' . $range['high'] : 'N/A') }}</span>
+                                            <td class="param-range-cell">
+                                                <span class="text-dark param-range-text">{{ $range['text_range'] ?: ($range['low'] !== null && $range['high'] !== null ? $range['low'] . ' - ' . $range['high'] : 'N/A') }}</span>
                                                 @if($range['critical_low'] !== null || $range['critical_high'] !== null)
-                                                    <div class="text-danger fw-semibold" style="font-size: 10px;">
+                                                    <div class="text-danger fw-semibold param-panic-text" style="font-size: 10px;">
                                                         Panic: &lt; {{ $range['critical_low'] ?? '-' }} or &gt; {{ $range['critical_high'] ?? '-' }}
                                                     </div>
                                                 @endif
@@ -643,7 +694,7 @@
                                             </td>
 
                                             <!-- Status / Ack -->
-                                            <td class="text-center">
+                                            <td class="text-center param-status-cell">
                                                 @if(in_array($currentFlag, ['LL', 'HH'], true))
                                                     @if($existing && $existing->criticalAcknowledgement)
                                                         <span class="badge bg-success-subtle text-success border border-success py-0 px-1" title="Informed: {{ $existing->criticalAcknowledgement->informed_person }}">
@@ -654,10 +705,38 @@
                                                             Ack !
                                                         </button>
                                                     @endif
+                                                @elseif($currentFlag === 'A')
+                                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle py-0 px-1" style="font-size: 10px;">Abnormal</span>
+                                                @elseif($currentFlag === 'L')
+                                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle py-0 px-1" style="font-size: 10px;">Low</span>
+                                                @elseif($currentFlag === 'H')
+                                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle py-0 px-1" style="font-size: 10px;">High</span>
                                                 @else
                                                     <span class="text-muted" style="font-size: 11px;">Normal</span>
                                                 @endif
                                             </td>
+
+                                            @if(!empty($isAdmin))
+                                                <!-- Admin Actions: Edit Unit/Range & Remove Test from Group -->
+                                                <td class="text-center text-nowrap">
+                                                    <button type="button"
+                                                            class="btn btn-outline-primary btn-xs btn-admin-edit-param py-0 px-1 {{ $grid['is_group'] ? 'me-1' : '' }}"
+                                                            data-param-id="{{ $p->id }}"
+                                                            title="Edit Unit & Biological Reference Range"
+                                                            style="font-size: 11px; height: 22px;">
+                                                        <i class="uil uil-edit"></i>
+                                                    </button>
+                                                    @if($grid['is_group'])
+                                                        <button type="button"
+                                                                class="btn btn-outline-danger btn-xs btn-admin-remove-param py-0 px-1"
+                                                                data-param-id="{{ $p->id }}"
+                                                                title="Remove Test from {{ $service?->service ?: 'Group' }}"
+                                                                style="font-size: 11px; height: 22px;">
+                                                            <i class="uil uil-trash-alt"></i>
+                                                        </button>
+                                                    @endif
+                                                </td>
+                                            @endif
                                         </tr>
                                     @endforeach
                                 @endforeach
@@ -791,6 +870,227 @@
         </div>
     </div>
 </div>
+
+@if(!empty($isAdmin))
+<!-- ══════════════════════════════════════════════════════════════ -->
+<!-- ADMIN: EDIT PARAMETER CONFIGURATION (SYNCED WITH MASTER)       -->
+<!-- ══════════════════════════════════════════════════════════════ -->
+<div id="admin-edit-param-modal" class="lis-modal-overlay">
+    <div class="lis-modal-box" style="width: 680px;">
+        <div class="p-3 text-white d-flex justify-content-between align-items-center" style="background: #252f4a;">
+            <h6 class="m-0 fw-bold"><i class="uil uil-edit me-1"></i> Edit Parameter Configuration (Synced with Master)</h6>
+            <button type="button" class="btn-close btn-close-white" onclick="$('#admin-edit-param-modal').hide()"></button>
+        </div>
+        <div class="p-3" style="max-height: 82vh; overflow-y: auto;">
+            <input type="hidden" id="edit-param-order-item-id">
+            <input type="hidden" id="edit-param-id">
+            <input type="hidden" id="edit-param-input-type" value="numeric">
+            <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+                <div>
+                    <div class="text-muted" style="font-size: 11px;">Parameter</div>
+                    <div class="fw-bold text-dark d-flex align-items-center gap-2" style="font-size: 13.5px;">
+                        <span id="edit-param-title"></span>
+                        <span class="badge bg-info-subtle text-primary border border-primary-subtle py-0 px-2" style="font-size: 10px;">
+                            {{ $ageBracket['name'] ?? 'Adult' }} · {{ ucfirst($patientSex ?? 'both') }}
+                        </span>
+                    </div>
+                </div>
+                <a href="#" id="edit-param-master-link" target="_blank" class="btn btn-xs btn-outline-secondary" style="font-size: 11px;">
+                    <i class="uil uil-external-link-alt me-1"></i> Full Master
+                </a>
+            </div>
+            <div class="row g-2 mb-2 align-items-end">
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold mb-1 d-block" style="font-size: 12px;">Test Input Type</label>
+                    <div class="btn-group btn-group-sm w-100" role="group">
+                        <input type="radio" class="btn-check" name="entry_input_element" id="entry-ie-input" value="input" autocomplete="off">
+                        <label class="btn btn-outline-primary" for="entry-ie-input">Input</label>
+
+                        <input type="radio" class="btn-check" name="entry_input_element" id="entry-ie-select" value="select" autocomplete="off">
+                        <label class="btn btn-outline-primary" for="entry-ie-select">Select</label>
+
+                        <input type="radio" class="btn-check" name="entry_input_element" id="entry-ie-textarea" value="textarea" autocomplete="off">
+                        <label class="btn btn-outline-primary" for="entry-ie-textarea">Textarea</label>
+
+                        <input type="radio" class="btn-check" name="entry_input_element" id="entry-ie-formula" value="formula" autocomplete="off">
+                        <label class="btn btn-outline-primary" for="entry-ie-formula">Formula</label>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold mb-1" style="font-size: 12px;" for="edit-param-unit">Input Unit</label>
+                    <div class="input-group input-group-sm">
+                        <select id="edit-param-unit" class="form-select">
+                            <option value="">-- Select Unit --</option>
+                            @foreach(($testUnits ?? collect()) as $tu)
+                                <option value="{{ $tu->unit_name }}">{{ $tu->unit_name }}</option>
+                            @endforeach
+                        </select>
+                        <button type="button" id="btn-entry-toggle-add-unit" class="btn btn-success fw-semibold" title="Add New Unit to Master">
+                            <i class="uil uil-plus"></i> Add
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            {{-- Inline Quick Add Unit Box --}}
+            <div id="entry-quick-add-unit-box" class="p-2 mb-2 bg-light rounded border" style="display: none;">
+                <div class="input-group input-group-sm">
+                    <input type="text" id="entry-new-unit-name" class="form-control" placeholder="Enter new unit name (e.g. mg/dL, U/L)" maxlength="50">
+                    <button type="button" id="btn-entry-save-new-unit" class="btn btn-success fw-semibold">Save Unit</button>
+                    <button type="button" class="btn btn-outline-secondary" onclick="$('#entry-quick-add-unit-box').slideUp(100)">Cancel</button>
+                </div>
+            </div>
+
+            {{-- Sub-options when Test Input Type = Input (Numeric vs Text) --}}
+            <div id="entry-input-sub-box" class="p-2 mb-2 bg-light rounded border" style="display: none;">
+                <div class="row g-2 align-items-center">
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold mb-1 d-block" style="font-size: 11.5px;">Input Type</label>
+                        <div class="btn-group btn-group-sm" role="group">
+                            <input type="radio" class="btn-check" name="entry_sub_input_type" id="entry-sub-numeric" value="numeric" autocomplete="off">
+                            <label class="btn btn-outline-primary px-3" for="entry-sub-numeric">Numeric</label>
+
+                            <input type="radio" class="btn-check" name="entry_sub_input_type" id="entry-sub-text" value="text" autocomplete="off">
+                            <label class="btn btn-outline-primary px-3" for="entry-sub-text">Text</label>
+                        </div>
+                    </div>
+                    <div class="col-md-8" id="entry-sub-numeric-fields">
+                        <div class="row g-2">
+                            <div class="col-4">
+                                <label class="form-label fw-semibold mb-1" style="font-size: 11px;">Default Value</label>
+                                <input type="text" id="edit-param-default-val" class="form-control form-control-sm" placeholder="Default">
+                            </div>
+                            <div class="col-8">
+                                <label class="form-label fw-semibold mb-1" style="font-size: 11px;">Restrict Numeric Range (Min / Max)</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="number" step="any" id="edit-param-min-limit" class="form-control border-success" placeholder="Min.">
+                                    <input type="number" step="any" id="edit-param-max-limit" class="form-control border-danger" placeholder="Max.">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {{-- Formula Box --}}
+            <div id="edit-param-formula-box" class="p-2 mb-2 bg-light rounded border" style="display: none;">
+                <label class="form-label fw-semibold mb-1" style="font-size: 11.5px;">Formula Expression</label>
+                <input type="text" id="edit-param-formula" class="form-control form-control-sm font-monospace" placeholder="e.g. CHOL - HDL - (TRIG / 5)">
+            </div>
+
+            {{-- Dropdown Options & Result Status Table (shown when Test Input Type = Select) --}}
+            <div id="edit-param-options-box" class="p-2 mb-2 bg-light rounded border" style="display: none;">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="fw-bold text-primary" style="font-size: 12px;">Dropdown Options &amp; Result Status</span>
+                    <button type="button" id="btn-entry-add-option" class="btn btn-xs btn-success fw-semibold" style="font-size: 11px;">
+                        <i class="uil uil-plus-circle me-1"></i> Add Option
+                    </button>
+                </div>
+                <table class="table table-sm table-bordered bg-white mb-2" style="font-size: 11.5px;">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Option Value</th>
+                            <th style="width: 170px;">Result Status</th>
+                            <th style="width: 55px; text-align: center;">Remove</th>
+                        </tr>
+                    </thead>
+                    <tbody id="entry-options-tbody"></tbody>
+                </table>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white">Default Select Value</span>
+                    <input type="text" id="edit-param-default-select-val" class="form-control" placeholder="Optional pre-selected option">
+                </div>
+            </div>
+
+            {{-- Biological Reference Range Type --}}
+            <div class="d-flex align-items-center gap-2 mb-2 p-2 rounded border" style="background: #f0fdf4; font-size: 11.5px;">
+                <span class="fw-semibold text-dark">Biological Reference Range:</span>
+                <div class="form-check form-check-inline m-0">
+                    <input class="form-check-input entry-bio-ref-radio" type="radio" name="entry_bio_ref_type" id="entry-brt-within" value="within_range" checked>
+                    <label class="form-check-label" for="entry-brt-within">Within Range</label>
+                </div>
+                <div class="form-check form-check-inline m-0">
+                    <input class="form-check-input entry-bio-ref-radio" type="radio" name="entry_bio_ref_type" id="entry-brt-no-lower" value="no_lower_limit">
+                    <label class="form-check-label" for="entry-brt-no-lower">No Lower Limit</label>
+                </div>
+                <div class="form-check form-check-inline m-0">
+                    <input class="form-check-input entry-bio-ref-radio" type="radio" name="entry_bio_ref_type" id="entry-brt-no-upper" value="no_upper_limit">
+                    <label class="form-check-label" for="entry-brt-no-upper">No Upper Limit</label>
+                </div>
+            </div>
+
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label fw-semibold mb-1" style="font-size: 12px;" for="edit-param-low">Ref. Range Min (Low)</label>
+                    <input type="number" step="any" id="edit-param-low" class="form-control form-control-sm" placeholder="e.g. 13.0">
+                </div>
+                <div class="col-6">
+                    <label class="form-label fw-semibold mb-1" style="font-size: 12px;" for="edit-param-high">Ref. Range Max (High)</label>
+                    <input type="number" step="any" id="edit-param-high" class="form-control form-control-sm" placeholder="e.g. 17.0">
+                </div>
+                <div class="col-6">
+                    <label class="form-label fw-semibold mb-1 text-danger" style="font-size: 12px;" for="edit-param-crit-low">Panic Low (Optional)</label>
+                    <input type="number" step="any" id="edit-param-crit-low" class="form-control form-control-sm" placeholder="e.g. 7.0">
+                </div>
+                <div class="col-6">
+                    <label class="form-label fw-semibold mb-1 text-danger" style="font-size: 12px;" for="edit-param-crit-high">Panic High (Optional)</label>
+                    <input type="number" step="any" id="edit-param-crit-high" class="form-control form-control-sm" placeholder="e.g. 20.0">
+                </div>
+                <div class="col-12">
+                    <label class="form-label fw-semibold mb-1" style="font-size: 12px;" for="edit-param-text-range">Biological Reference Range Display Text</label>
+                    <input type="text" id="edit-param-text-range" class="form-control form-control-sm" placeholder="Optional custom text (e.g. 13.0 - 17.0 or Negative)" maxlength="500">
+                    <div class="form-text" style="font-size: 10.5px;">Leave blank to auto-display as Min - Max.</div>
+                </div>
+                <div class="col-6">
+                    <label class="form-label fw-semibold mb-1" style="font-size: 11.5px;" for="edit-param-tpl-normal">Test Description for Normal Report</label>
+                    <textarea id="edit-param-tpl-normal" class="form-control form-control-sm" rows="2" placeholder="Normal report note..."></textarea>
+                </div>
+                <div class="col-6">
+                    <label class="form-label fw-semibold mb-1" style="font-size: 11.5px;" for="edit-param-tpl-abnormal">Test Description for Abnormal Report</label>
+                    <textarea id="edit-param-tpl-abnormal" class="form-control form-control-sm" rows="2" placeholder="Abnormal report note..."></textarea>
+                </div>
+            </div>
+            <div class="d-flex justify-content-end gap-2 mt-3">
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="$('#admin-edit-param-modal').hide()">Cancel</button>
+                <button type="button" id="btn-admin-save-param" class="btn btn-sm btn-primary fw-semibold">
+                    <i class="uil uil-save me-1"></i> Save &amp; Sync Master
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════ -->
+<!-- ADMIN: REMOVE TEST FROM GROUP CONFIRMATION ALERT MODAL         -->
+<!-- ══════════════════════════════════════════════════════════════ -->
+<div id="admin-remove-param-modal" class="lis-modal-overlay">
+    <div class="lis-modal-box">
+        <div class="p-3 bg-danger text-white d-flex justify-content-between align-items-center">
+            <h6 class="m-0 fw-bold"><i class="uil uil-exclamation-triangle me-1"></i> Remove Test From Group</h6>
+            <button type="button" class="btn-close btn-close-white" onclick="$('#admin-remove-param-modal').hide()"></button>
+        </div>
+        <div class="p-3">
+            <input type="hidden" id="remove-param-order-item-id">
+            <input type="hidden" id="remove-param-id">
+            <div class="alert alert-danger d-flex align-items-start gap-2 mb-3" style="font-size: 12.5px;">
+                <i class="uil uil-exclamation-octagon fs-5 flex-shrink-0"></i>
+                <div>
+                    Are you sure you want to remove <strong id="remove-param-title"></strong> from <strong id="remove-group-title"></strong>?
+                    <div class="mt-1 text-muted" style="font-size: 11.5px;">
+                        The test itself will <strong>not</strong> be deleted — it will only be unlinked from this group panel and cleared from this order.
+                    </div>
+                </div>
+            </div>
+            <div class="d-flex justify-content-end gap-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="$('#admin-remove-param-modal').hide()">Cancel</button>
+                <button type="button" id="btn-admin-confirm-remove-param" class="btn btn-sm btn-danger fw-semibold">
+                    <i class="uil uil-trash-alt me-1"></i> Yes, Remove from Group
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+@endif
 @endsection
 
 @push('scripts')
@@ -859,17 +1159,52 @@
     // ══════════════════════════════════════════════════════════════
     let formulaTimer;
 
+    function updateStatusCellForFlag(tr, flag) {
+        const statusCell = tr.find('.param-status-cell');
+        if (!statusCell.length || statusCell.find('.btn-ack-critical').length || statusCell.text().trim() === 'Acked') {
+            return;
+        }
+        if (flag === 'A') {
+            statusCell.html('<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle py-0 px-1" style="font-size: 10px;">Abnormal</span>');
+        } else if (flag === 'L') {
+            statusCell.html('<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle py-0 px-1" style="font-size: 10px;">Low</span>');
+        } else if (flag === 'H') {
+            statusCell.html('<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle py-0 px-1" style="font-size: 10px;">High</span>');
+        } else if (flag === 'LL' || flag === 'HH') {
+            statusCell.html('<span class="badge bg-danger-subtle text-danger border border-danger-subtle py-0 px-1" style="font-size: 10px;">Panic</span>');
+        } else {
+            statusCell.html('<span class="text-muted" style="font-size: 11px;">Normal</span>');
+        }
+    }
+
     $(document).on('input change', '.param-input', function() {
         const tr = $(this).closest('tr');
-        const val = parseFloat($(this).val());
+        const rawText = String($(this).val() ?? '').trim();
+        const isSelectOrOptions = $(this).is('select') || tr.attr('data-input-type') === 'options';
+        const isPureNumber = !isSelectOrOptions && /^-?\d+(\.\d+)?$/.test(rawText);
+        const val = isPureNumber ? parseFloat(rawText) : NaN;
         const low = parseFloat(tr.data('low'));
         const high = parseFloat(tr.data('high'));
         const critLow = parseFloat(tr.data('crit-low'));
         const critHigh = parseFloat(tr.data('crit-high'));
         const badge = tr.find('.flag-badge');
 
-        if (isNaN(val)) {
-            badge.attr('class', 'flag-badge flag-n').text('N');
+        if (!isPureNumber || isNaN(val)) {
+            let textFlag = 'N';
+            let optState = $(this).data('options-state') || tr.data('options-state');
+            if (typeof optState === 'string') {
+                try { optState = JSON.parse(optState); } catch (e) { optState = null; }
+            }
+            if (rawText !== '' && optState && typeof optState === 'object' && Object.keys(optState).length > 0) {
+                const matchedKey = Object.keys(optState).find(k => k.toLowerCase() === rawText.toLowerCase());
+                if (matchedKey && String(optState[matchedKey]).toLowerCase() === 'abnormal') {
+                    textFlag = 'A';
+                }
+            } else if (['POSITIVE', 'REACTIVE', 'PRESENT', 'ABNORMAL'].includes(rawText.toUpperCase())) {
+                textFlag = 'A';
+            }
+            badge.attr('class', 'flag-badge flag-' + textFlag.toLowerCase()).text(textFlag);
+            updateStatusCellForFlag(tr, textFlag);
             return;
         }
 
@@ -885,6 +1220,7 @@
         }
 
         badge.attr('class', 'flag-badge flag-' + flag.toLowerCase()).text(flag);
+        updateStatusCellForFlag(tr, flag);
 
         // Auto-recalculate formulas if any
         clearTimeout(formulaTimer);
@@ -1293,6 +1629,443 @@
 
     // Trigger initial calculation if values are present on load
     setTimeout(recomputeFormulas, 300);
+
+    @if(!empty($isAdmin))
+    // ══════════════════════════════════════════════════════════════
+    // 9. Admin-Only: Edit Parameter Configuration (Synced with Master)
+    // ══════════════════════════════════════════════════════════════
+    let activeAdminRow = null;
+
+    function renderEntryOptionsTable(opts, optState) {
+        const tbody = $('#entry-options-tbody').empty();
+        const list = Array.isArray(opts) ? opts : [];
+        const stateMap = (optState && typeof optState === 'object') ? optState : {};
+        list.forEach(val => {
+            const st = String(stateMap[val] || 'normal').toLowerCase() === 'abnormal' ? 'abnormal' : 'normal';
+            const safeVal = $('<div>').text(val).html();
+            tbody.append(`
+                <tr class="entry-opt-row">
+                    <td><input type="text" class="form-control form-control-sm entry-opt-val" value="${safeVal}" placeholder="e.g. 1/20"></td>
+                    <td>
+                        <select class="form-select form-select-sm entry-opt-state">
+                            <option value="normal" ${st !== 'abnormal' ? 'selected' : ''}>Normal (N)</option>
+                            <option value="abnormal" ${st === 'abnormal' ? 'selected' : ''}>Abnormal / Positive (A)</option>
+                        </select>
+                    </td>
+                    <td class="text-center">
+                        <button type="button" class="btn btn-xs btn-outline-danger btn-entry-remove-opt py-0 px-1" style="font-size: 10.5px;"><i class="uil uil-trash-alt"></i></button>
+                    </td>
+                </tr>
+            `);
+        });
+    }
+
+    function syncEntryInputTypeUI() {
+        const ie = $('input[name="entry_input_element"]:checked').val() || 'input';
+        const sub = $('input[name="entry_sub_input_type"]:checked').val() || 'numeric';
+
+        if (ie === 'input') {
+            $('#entry-input-sub-box').slideDown(100);
+            $('#edit-param-options-box').slideUp(100);
+            $('#edit-param-formula-box').slideUp(100);
+            if (sub === 'text') {
+                $('#entry-sub-numeric-fields').hide();
+                $('#edit-param-input-type').val('text');
+            } else {
+                $('#entry-sub-numeric-fields').show();
+                $('#edit-param-input-type').val('numeric');
+            }
+        } else if (ie === 'select') {
+            $('#entry-input-sub-box').slideUp(100);
+            $('#edit-param-options-box').slideDown(100);
+            $('#edit-param-formula-box').slideUp(100);
+            $('#edit-param-input-type').val('options');
+        } else if (ie === 'textarea') {
+            $('#entry-input-sub-box').slideUp(100);
+            $('#edit-param-options-box').slideUp(100);
+            $('#edit-param-formula-box').slideUp(100);
+            $('#edit-param-input-type').val('text');
+        } else if (ie === 'formula') {
+            $('#entry-input-sub-box').slideUp(100);
+            $('#edit-param-options-box').slideUp(100);
+            $('#edit-param-formula-box').slideDown(100);
+            $('#edit-param-input-type').val('formula');
+        }
+    }
+
+    $('input[name="entry_input_element"], input[name="entry_sub_input_type"]').on('change', syncEntryInputTypeUI);
+
+    function applyEntryBioRefType(refType) {
+        $('#edit-param-low, #edit-param-crit-low, #edit-param-high, #edit-param-crit-high')
+            .prop('readonly', false)
+            .css('opacity', '1');
+        if (refType === 'no_lower_limit') {
+            $('#edit-param-low, #edit-param-crit-low').val('').prop('readonly', true).css('opacity', '0.5');
+        } else if (refType === 'no_upper_limit') {
+            $('#edit-param-high, #edit-param-crit-high').val('').prop('readonly', true).css('opacity', '0.5');
+        }
+    }
+    $('.entry-bio-ref-radio').on('change', function() {
+        applyEntryBioRefType($(this).val());
+    });
+
+    $('#btn-entry-toggle-add-unit').on('click', function() {
+        $('#entry-new-unit-name').val('');
+        $('#entry-quick-add-unit-box').slideToggle(100, function() {
+            if ($(this).is(':visible')) $('#entry-new-unit-name').focus();
+        });
+    });
+
+    $('#btn-entry-save-new-unit').on('click', function() {
+        const uName = $('#entry-new-unit-name').val().trim();
+        if (!uName) {
+            alert('Please enter a unit name.');
+            return;
+        }
+        const btn = $(this);
+        btn.prop('disabled', true).text('Saving...');
+        $.post("{{ route('lab.masters.units.store') }}", {
+            _token: $('meta[name="csrf-token"]').attr('content'),
+            unit_name: uName
+        }).done(function(res) {
+            if (res.success && res.unit) {
+                const name = res.unit.unit_name;
+                const sel = $('#edit-param-unit');
+                if (sel.find('option').filter((_, o) => o.value.toLowerCase() === name.toLowerCase()).length === 0) {
+                    sel.append($('<option>', { value: name, text: name }));
+                }
+                sel.val(name);
+                $('#entry-quick-add-unit-box').slideUp(100);
+                if (window.lisToast) window.lisToast(res.message || 'Unit added.', 'success');
+            }
+        }).fail(function(xhr) {
+            alert(xhr.responseJSON?.message || 'Failed to add unit.');
+        }).always(function() {
+            btn.prop('disabled', false).text('Save Unit');
+        });
+    });
+
+    $('#btn-entry-add-option').on('click', function() {
+        $('#entry-options-tbody').append(`
+            <tr class="entry-opt-row">
+                <td><input type="text" class="form-control form-control-sm entry-opt-val" value="" placeholder="e.g. 1/20"></td>
+                <td>
+                    <select class="form-select form-select-sm entry-opt-state">
+                        <option value="normal" selected>Normal (N)</option>
+                        <option value="abnormal">Abnormal / Positive (A)</option>
+                    </select>
+                </td>
+                <td class="text-center">
+                    <button type="button" class="btn btn-xs btn-outline-danger btn-entry-remove-opt py-0 px-1" style="font-size: 10.5px;"><i class="uil uil-trash-alt"></i></button>
+                </td>
+            </tr>
+        `);
+        $('#entry-options-tbody tr:last .entry-opt-val').focus();
+    });
+
+    $(document).on('click', '.btn-entry-remove-opt', function() {
+        $(this).closest('tr').remove();
+    });
+
+    $(document).on('click', '.btn-admin-edit-param', function() {
+        const row = $(this).closest('tr');
+        const card = row.closest('.item-card');
+        activeAdminRow = row;
+
+        const pType = row.attr('data-input-type') || 'numeric';
+        const ie = row.attr('data-input-element') || (pType === 'options' ? 'select' : (pType === 'formula' ? 'formula' : 'input'));
+        const unitVal = row.attr('data-unit') || '';
+
+        $('#edit-param-order-item-id').val(card.data('item-id'));
+        $('#edit-param-id').val($(this).data('param-id'));
+        $('#edit-param-title').text(row.attr('data-param-name') || 'Parameter');
+        $('#edit-param-master-link').attr('href', row.attr('data-master-url') || '#');
+
+        if (ie === 'select' || pType === 'options') {
+            $('#entry-ie-select').prop('checked', true);
+        } else if (ie === 'textarea') {
+            $('#entry-ie-textarea').prop('checked', true);
+        } else if (ie === 'formula' || pType === 'formula') {
+            $('#entry-ie-formula').prop('checked', true);
+        } else {
+            $('#entry-ie-input').prop('checked', true);
+            if (pType === 'text') $('#entry-sub-text').prop('checked', true);
+            else $('#entry-sub-numeric').prop('checked', true);
+        }
+        syncEntryInputTypeUI();
+
+        const unitSel = $('#edit-param-unit');
+        if (unitVal !== '' && unitSel.find('option').filter((_, o) => o.value.toLowerCase() === unitVal.toLowerCase()).length === 0) {
+            unitSel.append($('<option>', { value: unitVal, text: unitVal }));
+        }
+        unitSel.val(unitVal);
+        $('#entry-quick-add-unit-box').hide();
+
+        $('#edit-param-default-val').val(row.attr('data-default-value') || '');
+        $('#edit-param-default-select-val').val(row.attr('data-default-select-value') || '');
+        $('#edit-param-min-limit').val(row.attr('data-min-limit') || '');
+        $('#edit-param-max-limit').val(row.attr('data-max-limit') || '');
+        $('#edit-param-formula').val(row.attr('data-formula') || '');
+
+        const bioRefType = row.attr('data-bio-ref-type') || 'within_range';
+        $(`input[name="entry_bio_ref_type"][value="${bioRefType}"]`).prop('checked', true);
+        $('#edit-param-low').val(row.attr('data-low') !== '' ? row.attr('data-low') : '');
+        $('#edit-param-high').val(row.attr('data-high') !== '' ? row.attr('data-high') : '');
+        $('#edit-param-crit-low').val(row.attr('data-crit-low') !== '' ? row.attr('data-crit-low') : '');
+        $('#edit-param-crit-high').val(row.attr('data-crit-high') !== '' ? row.attr('data-crit-high') : '');
+        applyEntryBioRefType(bioRefType);
+
+        $('#edit-param-text-range').val(row.attr('data-text-range') || '');
+        $('#edit-param-tpl-normal').val(row.attr('data-template-normal') || '');
+        $('#edit-param-tpl-abnormal').val(row.attr('data-template-abnormal') || '');
+
+        renderEntryOptionsTable(row.data('options'), row.data('options-state'));
+
+        $('#admin-edit-param-modal').css('display', 'flex');
+        $('#edit-param-unit').focus();
+    });
+
+    $('#btn-admin-save-param').on('click', function() {
+        const btn = $(this);
+        if (btn.prop('disabled')) return;
+        const oldHtml = btn.html();
+
+        const opts = [];
+        const optState = {};
+        $('#entry-options-tbody tr.entry-opt-row').each(function() {
+            const v = $(this).find('.entry-opt-val').val().trim();
+            const st = $(this).find('.entry-opt-state').val() || 'normal';
+            if (v !== '') {
+                opts.push(v);
+                optState[v] = st;
+            }
+        });
+
+        const inputElement = $('input[name="entry_input_element"]:checked').val() || 'input';
+        const inputType = $('#edit-param-input-type').val() || 'numeric';
+
+        const payload = {
+            _token: $('meta[name="csrf-token"]').attr('content'),
+            order_item_id: $('#edit-param-order-item-id').val(),
+            parameter_id: $('#edit-param-id').val(),
+            input_type: inputType,
+            input_element: inputElement,
+            unit: $('#edit-param-unit').val(),
+            formula: inputElement === 'formula' ? $('#edit-param-formula').val() : '',
+            default_value: $('#edit-param-default-val').val(),
+            default_select_value: $('#edit-param-default-select-val').val(),
+            input_min_range: $('#edit-param-min-limit').val(),
+            input_max_range: $('#edit-param-max-limit').val(),
+            biological_reference_type: $('.entry-bio-ref-radio:checked').val() || 'within_range',
+            template: {
+                normal: $('#edit-param-tpl-normal').val() || '',
+                abnormal: $('#edit-param-tpl-abnormal').val() || ''
+            },
+            options: inputType === 'options' ? opts : [],
+            options_state: inputType === 'options' ? optState : {},
+            low: $('#edit-param-low').val(),
+            high: $('#edit-param-high').val(),
+            critical_low: $('#edit-param-crit-low').val(),
+            critical_high: $('#edit-param-crit-high').val(),
+            text_range: $('#edit-param-text-range').val()
+        };
+
+        btn.prop('disabled', true).html('<i class="uil uil-spinner-alt"></i> Saving...');
+
+        $.ajax({
+            url: "{{ route('lab.results.parameter.update') }}",
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(payload),
+            success: function(res) {
+                if (activeAdminRow) {
+                    const r = res.range || {};
+                    const unitVal = res.unit || '';
+                    const newType = res.input_type || inputType;
+                    const newIE = res.input_element || inputElement;
+                    const newOpts = Array.isArray(res.options) ? res.options : [];
+                    const newOptState = (res.options_state && typeof res.options_state === 'object') ? res.options_state : {};
+                    const lowStr = (r.low !== null && r.low !== undefined) ? String(r.low) : '';
+                    const highStr = (r.high !== null && r.high !== undefined) ? String(r.high) : '';
+                    const critLowStr = (r.critical_low !== null && r.critical_low !== undefined) ? String(r.critical_low) : '';
+                    const critHighStr = (r.critical_high !== null && r.critical_high !== undefined) ? String(r.critical_high) : '';
+                    const textRangeStr = r.text_range || '';
+
+                    activeAdminRow.attr('data-input-type', newType);
+                    activeAdminRow.attr('data-input-element', newIE);
+                    activeAdminRow.attr('data-default-value', res.default_value || '');
+                    activeAdminRow.attr('data-default-select-value', res.default_select_value || '');
+                    activeAdminRow.attr('data-min-limit', res.input_min_range || '');
+                    activeAdminRow.attr('data-max-limit', res.input_max_range || '');
+                    activeAdminRow.attr('data-bio-ref-type', res.biological_reference_type || 'within_range');
+                    activeAdminRow.attr('data-template-normal', res.template?.normal || '');
+                    activeAdminRow.attr('data-template-abnormal', res.template?.abnormal || '');
+                    activeAdminRow.attr('data-formula', res.formula || '');
+                    activeAdminRow.data('options', newOpts);
+                    activeAdminRow.data('options-state', newOptState);
+                    activeAdminRow.attr('data-unit', unitVal);
+                    activeAdminRow.attr('data-low', lowStr).data('low', lowStr);
+                    activeAdminRow.attr('data-high', highStr).data('high', highStr);
+                    activeAdminRow.attr('data-crit-low', critLowStr).data('crit-low', critLowStr);
+                    activeAdminRow.attr('data-crit-high', critHighStr).data('crit-high', critHighStr);
+                    activeAdminRow.attr('data-text-range', textRangeStr);
+
+                    // Rebuild input/select/textarea live if options or input element changed
+                    const valCell = activeAdminRow.find('.param-value-cell');
+                    const curInput = valCell.find('.param-input');
+                    const curVal = curInput.val() || '';
+                    const pid = curInput.data('param-id');
+                    const sc = curInput.data('short-code') || '';
+                    const pname = curInput.data('param-name') || '';
+
+                    if (newType === 'options' && newOpts.length > 0) {
+                        const sel = $('<select class="form-select param-input"></select>')
+                            .attr('data-param-id', pid)
+                            .attr('data-short-code', sc)
+                            .attr('data-param-name', pname)
+                            .attr('aria-label', pname)
+                            .data('options-state', newOptState);
+                        sel.append('<option value="">-- Select --</option>');
+                        newOpts.forEach(o => {
+                            const optEl = $('<option></option>').val(o).text(o);
+                            if (String(o) === String(curVal || res.default_select_value || '')) optEl.prop('selected', true);
+                            sel.append(optEl);
+                        });
+                        valCell.empty().append(sel);
+                    } else if (newIE === 'textarea') {
+                        const ta = $('<textarea rows="2" class="form-control param-input" placeholder="Enter notes / description..."></textarea>')
+                            .attr('data-param-id', pid)
+                            .attr('data-short-code', sc)
+                            .attr('data-param-name', pname)
+                            .attr('aria-label', pname)
+                            .val(curVal);
+                        valCell.empty().append(ta);
+                    } else {
+                        const inp = $('<input class="form-control param-input">')
+                            .attr('type', newType === 'numeric' ? 'number' : 'text')
+                            .attr('step', 'any')
+                            .attr('data-param-id', pid)
+                            .attr('data-short-code', sc)
+                            .attr('data-param-name', pname)
+                            .attr('aria-label', pname)
+                            .val(curVal || (newType === 'numeric' ? (res.default_value || '') : ''));
+                        if (newType === 'numeric' && res.input_min_range !== '' && res.input_min_range !== null) inp.attr('min', res.input_min_range);
+                        if (newType === 'numeric' && res.input_max_range !== '' && res.input_max_range !== null) inp.attr('max', res.input_max_range);
+                        valCell.empty().append(inp);
+                    }
+
+                    activeAdminRow.find('.param-unit-cell').text(unitVal !== '' ? unitVal : '-');
+
+                    const rangeDisplay = textRangeStr !== ''
+                        ? textRangeStr
+                        : (lowStr !== '' && highStr !== '' ? (lowStr + ' - ' + highStr) : 'N/A');
+                    activeAdminRow.find('.param-range-text').text(rangeDisplay);
+
+                    activeAdminRow.find('.param-panic-text').remove();
+                    if (critLowStr !== '' || critHighStr !== '') {
+                        const panicDiv = $('<div class="text-danger fw-semibold param-panic-text" style="font-size: 10px;"></div>')
+                            .text('Panic: < ' + (critLowStr || '-') + ' or > ' + (critHighStr || '-'));
+                        activeAdminRow.find('.param-range-cell').append(panicDiv);
+                    }
+
+                    activeAdminRow.find('.param-input').trigger('change');
+                }
+
+                $('#admin-edit-param-modal').hide();
+                if (window.lisToast) {
+                    window.lisToast(res.message || 'Parameter updated and synced.', 'success');
+                }
+            },
+            error: function(xhr) {
+                const err = xhr.responseJSON?.message || 'Failed to update parameter.';
+                if (window.lisToast) window.lisToast(err, 'danger');
+                else alert(err);
+            },
+            complete: function() {
+                btn.prop('disabled', false).html(oldHtml);
+            }
+        });
+    });
+
+    // ══════════════════════════════════════════════════════════════
+    // 10. Admin-Only: Remove Test From Group with Confirmation Alert
+    // ══════════════════════════════════════════════════════════════
+    let rowToRemove = null;
+
+    $(document).on('click', '.btn-admin-remove-param', function() {
+        const row = $(this).closest('tr');
+        const card = row.closest('.item-card');
+        rowToRemove = row;
+
+        $('#remove-param-order-item-id').val(card.data('item-id'));
+        $('#remove-param-id').val($(this).data('param-id'));
+        $('#remove-param-title').text(row.attr('data-component-name') || row.attr('data-param-name') || 'this test');
+        $('#remove-group-title').text(row.attr('data-group-name') || 'this group');
+        $('#admin-remove-param-modal').css('display', 'flex');
+    });
+
+    $('#btn-admin-confirm-remove-param').on('click', function() {
+        const btn = $(this);
+        if (btn.prop('disabled')) return;
+        const oldHtml = btn.html();
+
+        const orderItemId = $('#remove-param-order-item-id').val();
+        const paramId = $('#remove-param-id').val();
+
+        btn.prop('disabled', true).html('<i class="uil uil-spinner-alt"></i> Removing...');
+
+        $.ajax({
+            url: "{{ route('lab.results.parameter.remove') }}",
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                _token: $('meta[name="csrf-token"]').attr('content'),
+                order_item_id: orderItemId,
+                parameter_id: paramId
+            }),
+            success: function(res) {
+                $('#admin-remove-param-modal').hide();
+
+                if (rowToRemove) {
+                    const card = rowToRemove.closest('.item-card');
+                    const tbody = rowToRemove.closest('tbody');
+                    const compServiceId = res.removed_service_id || rowToRemove.attr('data-component-service-id');
+                    const rowsToDelete = compServiceId
+                        ? tbody.find('tr[data-component-service-id="' + compServiceId + '"]')
+                        : rowToRemove;
+
+                    rowsToDelete.fadeOut(180, function() {
+                        $(this).remove();
+                        // Renumber serial numbers
+                        let sn = 1;
+                        tbody.find('tr.param-row').each(function() {
+                            $(this).find('.param-sn-cell').text(sn++);
+                        });
+                        // Update left navigator parameter count
+                        const remaining = card.find('tr.param-row').length;
+                        const navBtn = $('.test-nav-link[data-target="' + card.attr('id') + '"]');
+                        if (navBtn.length) {
+                            const smallEl = navBtn.find('small');
+                            smallEl.text(smallEl.text().replace(/^\d+\s+parameters/, remaining + ' parameters'));
+                        }
+                    });
+                }
+
+                if (window.lisToast) {
+                    window.lisToast(res.message || 'Test removed from group.', 'warning');
+                }
+            },
+            error: function(xhr) {
+                const err = xhr.responseJSON?.message || 'Failed to remove parameter.';
+                if (window.lisToast) window.lisToast(err, 'danger');
+                else alert(err);
+            },
+            complete: function() {
+                btn.prop('disabled', false).html(oldHtml);
+            }
+        });
+    });
+    @endif
 
 })(jQuery);
 </script>

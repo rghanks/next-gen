@@ -409,6 +409,18 @@
                     <span>Inactive</span>
                     <span class="pill-badge">{{ $counts['inactive'] }}</span>
                 </a>
+                <a href="{{ route('lab.masters.tests.index', ['tab' => 'missing_range', 'q' => $search, 'department' => $department]) }}"
+                   class="filter-tab-pill {{ $tab === 'missing_range' ? 'active' : '' }}">
+                    <i class="uil uil-exclamation-triangle text-warning"></i>
+                    <span>Missing Range</span>
+                    <span class="pill-badge">{{ $counts['missing_range'] ?? 0 }}</span>
+                </a>
+                <a href="{{ route('lab.masters.tests.index', ['tab' => 'outsource', 'q' => $search, 'department' => $department]) }}"
+                   class="filter-tab-pill {{ $tab === 'outsource' ? 'active' : '' }}">
+                    <i class="uil uil-external-link-alt text-info"></i>
+                    <span>Outsourced</span>
+                    <span class="pill-badge">{{ $counts['outsource'] ?? 0 }}</span>
+                </a>
             </div>
 
             {{-- Department & Keyword Search Form --}}
@@ -512,8 +524,18 @@
                                 </span>
                             @else
                                 <span class="badge-test-single" title="Discrete single test">
-                                    <i class="uil uil-flask me-1"></i>Single Test
+                                    <i class="uil uil-flask me-1"></i>Single ({{ $t->lab_parameters_count }} param)
                                 </span>
+                                @php
+                                    $hasRange = $t->labParameters->contains(fn($p) => $p->referenceRanges->isNotEmpty());
+                                    $isOut = (bool) ($ga['is_outsource'] ?? false);
+                                @endphp
+                                @if(!$hasRange)
+                                    <div class="mt-1"><span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 9.5px;">No Range</span></div>
+                                @endif
+                                @if($isOut)
+                                    <div class="mt-1"><span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 9.5px;">Outsourced</span></div>
+                                @endif
                             @endif
                         </td>
 
@@ -572,10 +594,16 @@
                         </td>
 
                         <!-- 10. Actions -->
-                        <td style="text-align: center;">
+                        <td style="text-align: center;" class="text-nowrap">
                             <a href="{{ route('lab.masters.tests.edit', $t->id) }}" class="btn-configure" title="Configure test parameters, formulas, and pricing">
                                 <i class="uil uil-sliders-v-alt"></i> Configure
                             </a>
+                            <form method="POST" action="{{ route('lab.masters.tests.clone', $t->id) }}" class="d-inline m-0" onsubmit="return confirm('Duplicate {{ addslashes($t->service) }}?');">
+                                @csrf
+                                <button type="submit" class="btn btn-sm btn-outline-secondary ms-1" style="font-size: 10.5px; padding: 3px 7px;" title="Clone / Duplicate Test">
+                                    <i class="uil uil-copy"></i>
+                                </button>
+                            </form>
                         </td>
                     </tr>
                     @empty

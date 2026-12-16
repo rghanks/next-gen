@@ -23,7 +23,7 @@ class CreateBillRequest extends FormRequest
                 $phone = substr($phone, 2);
             }
             $walkin = $this->input('walkin');
-            $walkin['phone'] = $phone;
+            $walkin['phone'] = $phone !== '' ? $phone : null;
             $this->merge(['walkin' => $walkin]);
         }
     }
@@ -40,7 +40,7 @@ class CreateBillRequest extends FormRequest
             'walkin.name' => ['required_without:patient_id', 'nullable', 'string', 'max:100'],
             'walkin.age' => ['required_without:patient_id', 'nullable', 'integer', 'min:0', 'max:150'],
             'walkin.sex' => ['required_without:patient_id', 'nullable', 'string', 'in:male,female,other,Male,Female,Other'],
-            'walkin.phone' => ['required_without:patient_id', 'nullable', 'digits:10'],
+            'walkin.phone' => ['nullable', 'digits:10'],
             'visit_id' => ['nullable', 'integer', 'exists:visitlog,id'],
             'doctor_id' => ['nullable', 'integer'],
             'referral_doctor' => ['nullable', 'string', 'max:150'],
@@ -75,7 +75,6 @@ class CreateBillRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'walkin.phone.required_without' => 'Mobile number is required for patient registration.',
             'walkin.phone.digits' => 'Mobile number must be exactly 10 digits.',
         ];
     }

@@ -58,7 +58,7 @@ class LabResultValue extends Model
 
     public function parameter(): BelongsTo
     {
-        return $this->belongsTo(LabParameter::class, 'parameter_id', 'id');
+        return $this->belongsTo(LabParameter::class, 'parameter_id', 'id')->withTrashed();
     }
 
     public function enteredByUser(): BelongsTo

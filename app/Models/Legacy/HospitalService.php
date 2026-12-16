@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models\Legacy;
 
+use App\Domain\Lab\Models\LabParameter;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
@@ -42,7 +43,14 @@ class HospitalService extends Model
     public function groupTests(): HasMany
     {
         return $this->hasMany(InvestigationGroupTestIndex::class, 'group_id', 'id')
+            ->where('is_active', 1)
             ->orderBy('sequence_no');
+    }
+
+    public function labParameters(): HasMany
+    {
+        return $this->hasMany(LabParameter::class, 'service_id', 'id')
+            ->orderBy('sort_order');
     }
 
     public function charges(): HasMany

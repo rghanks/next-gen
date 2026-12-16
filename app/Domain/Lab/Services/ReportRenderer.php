@@ -64,7 +64,7 @@ class ReportRenderer
             'patient',
             'visit',
             'items.service',
-            'items.resultValues.parameter',
+            'items.resultValues.parameter.service',
             'items.specimens',
             'specimens',
         ]);

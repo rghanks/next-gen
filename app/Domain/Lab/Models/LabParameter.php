@@ -9,10 +9,11 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class LabParameter extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $table = 'lab_parameters';
 
@@ -20,6 +21,7 @@ class LabParameter extends Model
 
     protected $casts = [
         'options' => 'array',
+        'options_state' => 'array',
         'decimal_places' => 'integer',
         'sort_order' => 'integer',
         'created_at' => 'datetime',

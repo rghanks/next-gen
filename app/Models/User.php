@@ -62,4 +62,14 @@ class User extends Authenticatable
     {
         return (bool) $this->active;
     }
+
+    /**
+     * Determine if the user has administrator privileges.
+     */
+    public function isAdmin(): bool
+    {
+        return (bool) $this->is_superadmin
+            || $this->hasAnyRole(['Super Admin', 'Admin', 'superadmin', 'admin'])
+            || strtolower((string) $this->username) === 'admin';
+    }
 }

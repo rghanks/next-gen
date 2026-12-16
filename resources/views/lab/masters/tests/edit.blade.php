@@ -16,10 +16,32 @@
     $tat = $groupAttrs['tat'] ?? 60;
     $reportTime = $groupAttrs['report_time'] ?? 24;
     $dept = $groupAttrs['group'] ?? 'Haematology';
+    $isOutsource = (bool) ($groupAttrs['is_outsource'] ?? false);
+    $itemCost = (float) ($groupAttrs['item_cost'] ?? 0.0);
+    $printUnitOnReport = array_key_exists('print_unit_on_report', $groupAttrs) ? (bool) $groupAttrs['print_unit_on_report'] : true;
+    $printBioRefOnReport = array_key_exists('print_biological_ref_on_report', $groupAttrs) ? (bool) $groupAttrs['print_biological_ref_on_report'] : true;
+    $singlePagePrint = array_key_exists('single_page_print', $groupAttrs) ? (bool) $groupAttrs['single_page_print'] : false;
+    $sampleTypesArr = is_array($sampleData['sample_type'] ?? null) && ! empty($sampleData['sample_type']) ? $sampleData['sample_type'] : [$sampleType];
+    $vialsArr = is_array($sampleData['vial'] ?? null) && ! empty($sampleData['vial']) ? $sampleData['vial'] : [$vial];
+    $qtysArr = is_array($sampleData['quantity'] ?? null) && ! empty($sampleData['quantity']) ? $sampleData['quantity'] : [$qty];
+    $sUnitsArr = is_array($sampleData['unit'] ?? null) && ! empty($sampleData['unit']) ? $sampleData['unit'] : [$sUnit];
 
     $primaryParam = $parameters->first();
-    $inputAttrs = is_array($test->input_attributes) ? $test->input_attributes : [];
+    $inputAttrs = is_array($test->input_attributes) ? $test->input_attributes : (json_decode((string) $test->input_attributes, true) ?: []);
     $inputType = $primaryParam?->input_type ?? ($inputAttrs['input_type'] ?? 'numeric');
+    $inputElement = $inputAttrs['input_element'] ?? match ($inputType) {
+        'options' => 'select',
+        'formula' => 'formula',
+        default => 'input',
+    };
+    $inputMinRange = $inputAttrs['input_min_range'] ?? '';
+    $inputMaxRange = $inputAttrs['input_max_range'] ?? '';
+    $defaultVal = $inputAttrs['default_value'] ?? '';
+    $defaultSelectVal = $inputAttrs['default_select_value'] ?? '';
+    $bioRefType = $inputAttrs['biological_reference_type'] ?? 'within_range';
+    $bioRefText = $inputAttrs['biological_reference_range_text'] ?? '';
+    $tplNormal = $inputAttrs['template']['normal'] ?? '';
+    $tplAbnormal = $inputAttrs['template']['abnormal'] ?? '';
 @endphp
 
 @push('styles')
@@ -227,6 +249,12 @@
         </div>
 
         <div class="d-flex align-items-center gap-2">
+            <form method="POST" action="{{ route('lab.masters.tests.clone', $test->id) }}" class="m-0" onsubmit="return confirm('Duplicate this test with all its parameters, ranges, and pricing?');">
+                @csrf
+                <button type="submit" class="btn btn-sm btn-outline-primary fw-semibold" style="font-size: 11px; padding: 3px 10px;" title="Clone / Duplicate Test">
+                    <i class="uil uil-copy me-1"></i> Clone Test
+                </button>
+            </form>
             <button type="button" 
                     class="btn-toggle-status {{ $test->active ? 'btn-status-active' : 'btn-status-inactive' }}" 
                     data-id="{{ $test->id }}" 
@@ -289,6 +317,19 @@
                         </div>
 
                         <div class="row g-2 mb-2">
+                            <div class="col-md-12">
+                                <label class="form-label">Identify As <span class="text-danger">*</span></label>
+                                <div class="btn-group btn-group-sm" role="group">
+                                    <input type="radio" class="btn-check" name="service_status" id="svc-status-test" value="test" autocomplete="off" {{ !$test->is_group && !$test->is_subgroup ? 'checked' : '' }}>
+                                    <label class="btn btn-outline-primary px-3" for="svc-status-test">Test</label>
+
+                                    <input type="radio" class="btn-check" name="service_status" id="svc-status-group" value="group" autocomplete="off" {{ $test->is_group ? 'checked' : '' }}>
+                                    <label class="btn btn-outline-primary px-3" for="svc-status-group">Group of Tests</label>
+
+                                    <input type="radio" class="btn-check" name="service_status" id="svc-status-subgroup" value="subgroup" autocomplete="off" {{ $test->is_subgroup ? 'checked' : '' }}>
+                                    <label class="btn btn-outline-primary px-3" for="svc-status-subgroup">Subgroup of Tests</label>
+                                </div>
+                            </div>
                             <div class="col-md-8">
                                 <label class="form-label">Investigation / Profile Name <span class="text-danger">*</span></label>
                                 <input type="text" name="name" value="{{ $test->service }}" class="form-control fw-bold" required placeholder="e.g. Complete Blood Count (CBC)">
@@ -300,11 +341,18 @@
                         </div>
 
                         <div class="row g-2 mb-2">
-                            <div class="col-md-7">
+                            <div class="col-md-6">
                                 <label class="form-label">Display Name on Printed Report</label>
                                 <input type="text" name="display_name" value="{{ $test->display_full_name }}" class="form-control" placeholder="Official full name on patient PDF report">
                             </div>
-                            <div class="col-md-5">
+                            <div class="col-md-6">
+                                <label class="form-label">Description <span class="text-muted">(optional)</span></label>
+                                <input type="text" name="brief_des" value="{{ $test->brief_des }}" class="form-control" placeholder="Brief clinical description">
+                            </div>
+                        </div>
+
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-6">
                                 <label class="form-label">Department / Lab Section <span class="text-danger">*</span></label>
                                 <select name="department" class="form-select">
                                     @php
@@ -342,40 +390,67 @@
                     {{-- 2. Specimen & Pre-analytical Requirements --}}
                     <div class="master-section-card">
                         <div class="section-card-title">
-                            <span><i class="uil uil-flask text-primary me-1"></i> Specimen & Pre-analytical Requirements</span>
+                            <span><i class="uil uil-flask text-primary me-1"></i> Specimen &amp; Pre-analytical Requirements</span>
+                            <button type="button" id="btn-add-sample-row" class="btn btn-xs btn-success fw-semibold" style="font-size: 11px;">
+                                <i class="uil uil-plus-circle me-1"></i> Add Sample
+                            </button>
                         </div>
 
-                        <div class="row g-2 mb-2">
-                            <div class="col-md-4">
-                                <label class="form-label">Specimen Type</label>
-                                <select name="specimen_type" class="form-select">
-                                    @foreach(['BLOOD', 'SERUM', 'PLASMA', 'URINE', 'CSF', 'SPUTUM', 'STOOL', 'SWAB', 'SYNOVIAL_FLUID'] as $st)
-                                        <option value="{{ $st }}" {{ strtoupper($sampleType) === $st ? 'selected' : '' }}>{{ $st }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-
-                            <div class="col-md-4">
-                                <label class="form-label">Vial / Tube Container</label>
-                                <select name="container" class="form-select">
-                                    @foreach(['EDTA', 'PLAIN_GEL', 'CONTAINER', 'FLUORIDE', 'CITRATE', 'HEPARIN', 'STERILE_CUP'] as $vt)
-                                        <option value="{{ $vt }}" {{ strtoupper($vial) === $vt ? 'selected' : '' }}>{{ $vt }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-
-                            <div class="col-md-4">
-                                <label class="form-label">Sample Quantity</label>
-                                <div class="input-group">
-                                    <input type="number" step="0.1" name="sample_quantity" value="{{ $qty }}" class="form-control">
-                                    <input type="text" name="sample_unit" value="{{ $sUnit }}" class="form-control" style="max-width: 75px;" placeholder="Unit">
-                                </div>
-                            </div>
+                        <div class="table-responsive mb-2">
+                            <table class="table-master" id="table-sample-requirements">
+                                <thead>
+                                    <tr>
+                                        <th>Specimen Type</th>
+                                        <th style="width: 190px;">Quantity</th>
+                                        <th>Vial / Tube Container</th>
+                                        <th style="width: 60px; text-align: center;">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="sample-rows-tbody">
+                                    @for($si = 0; $si < count($sampleTypesArr); $si++)
+                                    @php
+                                        $rowST = $sampleTypesArr[$si] ?? 'BLOOD';
+                                        $rowVial = $vialsArr[$si] ?? 'EDTA';
+                                        $rowQty = $qtysArr[$si] ?? 2.0;
+                                        $rowUnit = $sUnitsArr[$si] ?? 'mL';
+                                    @endphp
+                                    <tr class="sample-req-row">
+                                        <td>
+                                            <select name="sample[sample_type][]" class="form-select form-select-sm">
+                                                @foreach(['BLOOD', 'SERUM', 'PLASMA', 'URINE', 'CSF', 'SPUTUM', 'STOOL', 'SWAB', 'SYNOVIAL_FLUID'] as $st)
+                                                    <option value="{{ $st }}" {{ strtoupper((string)$rowST) === $st ? 'selected' : '' }}>{{ $st }}</option>
+                                                @endforeach
+                                            </select>
+                                        </td>
+                                        <td>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" step="0.1" min="0" name="sample[quantity][]" value="{{ $rowQty }}" class="form-control">
+                                                <select name="sample[unit][]" class="form-select" style="max-width: 75px;">
+                                                    @foreach(['mL', 'µL', 'g', 'swab', 'drops'] as $su)
+                                                        <option value="{{ $su }}" {{ $rowUnit === $su ? 'selected' : '' }}>{{ $su }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <select name="sample[vial][]" class="form-select form-select-sm">
+                                                @foreach(['EDTA', 'PLAIN_GEL', 'CONTAINER', 'FLUORIDE', 'CITRATE', 'HEPARIN', 'STERILE_CUP'] as $vt)
+                                                    <option value="{{ $vt }}" {{ strtoupper((string)$rowVial) === $vt ? 'selected' : '' }}>{{ $vt }}</option>
+                                                @endforeach
+                                            </select>
+                                        </td>
+                                        <td class="text-center">
+                                            <button type="button" class="btn btn-xs btn-outline-danger btn-remove-sample-row py-0 px-1" title="Remove row"><i class="uil uil-trash-alt"></i></button>
+                                        </td>
+                                    </tr>
+                                    @endfor
+                                </tbody>
+                            </table>
                         </div>
 
                         <div class="row g-2">
                             <div class="col-12">
-                                <label class="form-label">Sample Storage & Pre-Analytical Instructions</label>
+                                <label class="form-label">Sample Storage &amp; Pre-Analytical Instructions</label>
                                 <input type="text" name="storage_instruction" value="{{ $storage }}" class="form-control" placeholder="e.g. Refrigerate at 2-8°C, Protect from light">
                             </div>
                         </div>
@@ -404,6 +479,36 @@
                                 <span class="input-group-text bg-light text-muted" style="font-size: 11px;">Hours</span>
                             </div>
                             <div class="text-muted small mt-1" style="font-size: 10.5px;">Standard expected patient delivery window.</div>
+                        </div>
+                        <div class="form-check mt-3 pt-2 border-top">
+                            <input type="hidden" name="is_outsource" value="0">
+                            <input type="checkbox" name="is_outsource" value="1" id="edit-is-outsource" class="form-check-input" {{ $isOutsource ? 'checked' : '' }}>
+                            <label for="edit-is-outsource" class="form-check-label fw-semibold" style="font-size: 11.5px;">
+                                Outsourced Investigation
+                            </label>
+                            <div class="text-muted" style="font-size: 10px;">Send specimen to external reference lab.</div>
+                        </div>
+                    </div>
+
+                    {{-- Report Print Settings (matching empath edit_service) --}}
+                    <div class="master-section-card">
+                        <div class="section-card-title">
+                            <span><i class="uil uil-print text-primary me-1"></i> Report Print Settings</span>
+                        </div>
+                        <div class="form-check form-switch mb-2">
+                            <input type="hidden" name="print_unit_on_report" value="0">
+                            <input class="form-check-input" type="checkbox" name="print_unit_on_report" value="1" id="chk-print-unit" {{ $printUnitOnReport ? 'checked' : '' }}>
+                            <label class="form-check-label fw-semibold" for="chk-print-unit" style="font-size: 11.5px;">Print Unit In Report</label>
+                        </div>
+                        <div class="form-check form-switch mb-2">
+                            <input type="hidden" name="print_biological_ref_on_report" value="0">
+                            <input class="form-check-input" type="checkbox" name="print_biological_ref_on_report" value="1" id="chk-print-bioref" {{ $printBioRefOnReport ? 'checked' : '' }}>
+                            <label class="form-check-label fw-semibold" for="chk-print-bioref" style="font-size: 11.5px;">Print Biological Reference In Report</label>
+                        </div>
+                        <div class="form-check form-switch mb-0">
+                            <input type="hidden" name="single_page_print" value="0">
+                            <input class="form-check-input" type="checkbox" name="single_page_print" value="1" id="chk-single-page" {{ $singlePagePrint ? 'checked' : '' }}>
+                            <label class="form-check-label fw-semibold" for="chk-single-page" style="font-size: 11.5px;">Print Report on Single Page</label>
                         </div>
                     </div>
 
@@ -442,6 +547,7 @@
             <input type="hidden" name="sample_unit" value="{{ $sUnit }}">
             <input type="hidden" name="storage_instruction" value="{{ $storage }}">
             <input type="hidden" name="is_group" value="1">
+            <input type="hidden" name="sync_components" value="1">
 
             <div class="master-section-card">
                 <div class="section-card-title">
@@ -480,7 +586,7 @@
                             <th style="width: 60px; text-align: center;"># Seq</th>
                             <th style="width: 120px;">Short Code</th>
                             <th>Component Investigation Name</th>
-                            <th style="width: 90px; text-align: center;">Action</th>
+                            <th style="width: 210px; text-align: center;">Order &amp; Action</th>
                         </tr>
                     </thead>
                     <tbody id="components-tbody">
@@ -488,7 +594,7 @@
                         <tr>
                             <td style="text-align: center;">
                                 <input type="hidden" name="component_ids[]" value="{{ $gc->id }}">
-                                <span class="badge bg-light text-dark border font-monospace">#{{ $idx + 1 }}</span>
+                                <span class="badge bg-light text-dark border font-monospace comp-seq-badge">#{{ $idx + 1 }}</span>
                             </td>
                             <td>
                                 <span class="badge bg-light text-dark border font-monospace">{{ $gc->short_code ?: 'N/A' }}</span>
@@ -499,8 +605,17 @@
                                     <div class="text-muted small" style="font-size: 10px;">{{ $gc->display_full_name }}</div>
                                 @endif
                             </td>
-                            <td style="text-align: center;">
-                                <button type="button" class="btn btn-sm btn-outline-danger" style="font-size: 10.5px; padding: 1.5px 7px;" onclick="removeComponentRow(this, {{ $gc->id }}, '{{ addslashes($gc->service) }}', '{{ $gc->short_code }}');" title="Remove test from profile">
+                            <td style="text-align: center;" class="text-nowrap">
+                                <button type="button" class="btn btn-sm btn-outline-secondary btn-move-comp-up" style="font-size: 10.5px; padding: 1.5px 6px;" title="Move Up">
+                                    <i class="uil uil-arrow-up"></i>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary btn-move-comp-down me-1" style="font-size: 10.5px; padding: 1.5px 6px;" title="Move Down">
+                                    <i class="uil uil-arrow-down"></i>
+                                </button>
+                                <a href="{{ route('lab.masters.tests.edit', $gc->id) }}" target="_blank" class="btn btn-sm btn-outline-primary me-1" style="font-size: 10.5px; padding: 1.5px 6px;" title="Open Component Test">
+                                    <i class="uil uil-external-link-alt"></i>
+                                </a>
+                                <button type="button" class="btn btn-sm btn-outline-danger" style="font-size: 10.5px; padding: 1.5px 7px;" onclick="if(confirm('Remove {{ addslashes($gc->service) }} from this profile?')) removeComponentRow(this, {{ $gc->id }}, '{{ addslashes($gc->service) }}', '{{ $gc->short_code }}');" title="Remove test from profile">
                                     <i class="uil uil-trash-alt me-1"></i>Remove
                                 </button>
                             </td>
@@ -530,45 +645,220 @@
     {{-- TAB 2: PARAMETERS & FORMULAS (FOR SINGLE TESTS)                --}}
     {{-- ══════════════════════════════════════════════════════════════ --}}
     <div id="tab-parameters" class="master-tab-pane" style="display: none;">
+        {{-- Multi-Parameter Summary Table --}}
+        <div class="master-section-card mb-2">
+            <div class="section-card-title">
+                <span><i class="uil uil-list-ul text-primary me-1"></i> Test Parameters ({{ $parameters->count() }})</span>
+                <button type="button" id="btn-new-parameter" class="btn btn-sm btn-success fw-semibold" style="font-size: 11px;">
+                    <i class="uil uil-plus-circle me-1"></i> Add New Parameter
+                </button>
+            </div>
+            <div class="table-responsive">
+                <table class="table-master" id="table-test-parameters">
+                    <thead>
+                        <tr>
+                            <th style="width: 45px; text-align: center;">#</th>
+                            <th>Parameter Name</th>
+                            <th style="width: 110px;">Short Code</th>
+                            <th style="width: 90px;">Type</th>
+                            <th style="width: 90px;">Unit</th>
+                            <th style="width: 160px; text-align: center;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="params-list-tbody">
+                        @forelse($parameters as $pIdx => $paramItem)
+                        <tr data-param-id="{{ $paramItem->id }}"
+                            data-param-name="{{ $paramItem->name }}"
+                            data-short-code="{{ $paramItem->short_code }}"
+                            data-unit="{{ $paramItem->unit ?? '' }}"
+                            data-input-type="{{ $paramItem->input_type }}"
+                            data-method="{{ $paramItem->method ?? 'Automated Analyzer' }}"
+                            data-decimal-places="{{ $paramItem->decimal_places ?? 2 }}"
+                            data-formula="{{ $paramItem->formula ?? '' }}"
+                            data-options='@json($paramItem->options ?? [])'
+                            data-options-state='@json($paramItem->options_state ?? [])'
+                            data-sort-order="{{ $paramItem->sort_order ?? ($pIdx + 1) }}">
+                            <td class="text-center fw-bold param-sort-idx">{{ $pIdx + 1 }}</td>
+                            <td class="fw-semibold">{{ $paramItem->name }}</td>
+                            <td><span class="badge bg-light text-dark border font-monospace">{{ $paramItem->short_code }}</span></td>
+                            <td><span class="badge bg-info-subtle text-primary border border-primary-subtle">{{ strtoupper($paramItem->input_type) }}</span></td>
+                            <td>{{ $paramItem->unit ?: '-' }}</td>
+                            <td class="text-center text-nowrap">
+                                <button type="button" class="btn btn-xs btn-outline-secondary btn-move-param-up py-0 px-1" title="Move Up" style="font-size: 10.5px;"><i class="uil uil-arrow-up"></i></button>
+                                <button type="button" class="btn btn-xs btn-outline-secondary btn-move-param-down py-0 px-1 me-1" title="Move Down" style="font-size: 10.5px;"><i class="uil uil-arrow-down"></i></button>
+                                <button type="button" class="btn btn-xs btn-outline-primary btn-edit-param-row py-0 px-1 me-1" title="Edit Parameter" style="font-size: 10.5px;"><i class="uil uil-edit"></i> Edit</button>
+                                @if($parameters->count() > 1)
+                                <button type="button" class="btn btn-xs btn-outline-danger btn-delete-param-row py-0 px-1" data-param-id="{{ $paramItem->id }}" data-param-name="{{ $paramItem->name }}" title="Remove Parameter" style="font-size: 10.5px;"><i class="uil uil-trash-alt"></i></button>
+                                @endif
+                            </td>
+                        </tr>
+                        @empty
+                        <tr>
+                            <td colspan="6" class="text-center text-muted py-3">No parameters configured yet. Use the form below to create one.</td>
+                        </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
         <form id="form-save-parameters">
             @csrf
+            <input type="hidden" name="parameter_id" id="param-id-input" value="{{ $primaryParam?->id ?? '' }}">
+            <input type="hidden" name="sort_order" id="param-sort-order-input" value="{{ $primaryParam?->sort_order ?? 1 }}">
             <div class="master-section-card">
                 <div class="section-card-title">
-                    <span><i class="uil uil-sliders-v-alt text-primary me-1"></i> Discrete Parameter & Calculation Configuration</span>
+                    <span><i class="uil uil-sliders-v-alt text-primary me-1"></i> <span id="param-editor-mode-title">{{ $primaryParam ? 'Editing: ' . $primaryParam->name : 'New Parameter Configuration' }}</span></span>
                 </div>
 
                 <div class="row g-2 mb-2">
                     <div class="col-md-6">
                         <label class="form-label">Parameter Name <span class="text-danger">*</span></label>
-                        <input type="text" name="name" value="{{ $primaryParam?->name ?? $test->service }}" class="form-control fw-bold" required>
+                        <input type="text" name="name" id="param-name-input" value="{{ $primaryParam?->name ?? $test->service }}" class="form-control fw-bold" required>
                     </div>
                     <div class="col-md-3">
                         <label class="form-label">Short Code (for Formulas) <span class="text-danger">*</span></label>
                         <input type="text" name="short_code" id="param-short-code" value="{{ $primaryParam?->short_code ?? $test->short_code }}" class="form-control font-monospace text-uppercase" required>
                     </div>
-                    <div class="col-md-3">
-                        <label class="form-label">Unit of Measure</label>
-                        <input type="text" name="unit" value="{{ $primaryParam?->unit }}" placeholder="e.g. g/dL, mg/dL, %" class="form-control">
+                    <div class="col-md-4">
+                        <label class="form-label">Input Unit</label>
+                        <div class="input-group input-group-sm">
+                            <select name="unit" id="param-unit-input" class="form-select">
+                                <option value="">-- Select Unit --</option>
+                                @php
+                                    $curUnit = trim((string) ($primaryParam?->unit ?? ''));
+                                    $unitNames = $testUnits->pluck('unit_name')->toArray();
+                                @endphp
+                                @foreach($testUnits as $tu)
+                                    <option value="{{ $tu->unit_name }}" {{ strcasecmp($curUnit, $tu->unit_name) === 0 ? 'selected' : '' }}>{{ $tu->unit_name }}</option>
+                                @endforeach
+                                @if($curUnit !== '' && !collect($unitNames)->contains(fn($u) => strcasecmp($u, $curUnit) === 0))
+                                    <option value="{{ $curUnit }}" selected>{{ $curUnit }}</option>
+                                @endif
+                            </select>
+                            <button type="button" class="btn btn-success fw-semibold" id="btn-open-add-unit" title="Add New Unit">
+                                <i class="uil uil-plus me-1"></i> Add
+                            </button>
+                        </div>
                     </div>
                 </div>
 
-                <div class="row g-2 mb-3">
-                    <div class="col-md-4">
-                        <label class="form-label">Input Element Type</label>
-                        <select name="input_type" id="param-input-type" class="form-select fw-semibold">
-                            <option value="numeric" {{ $inputType === 'numeric' ? 'selected' : '' }}>Numeric (Value with Reference Range)</option>
-                            <option value="text" {{ $inputType === 'text' ? 'selected' : '' }}>Text (Free-text / Qualitative)</option>
-                            <option value="options" {{ $inputType === 'options' ? 'selected' : '' }}>Options / Select (Dropdown)</option>
-                            <option value="formula" {{ $inputType === 'formula' ? 'selected' : '' }}>Formula (Computed fx)</option>
-                        </select>
-                    </div>
+                {{-- Test Input Type (Input / Select / Textarea / Formula) --}}
+                <input type="hidden" name="input_type" id="param-input-type" value="{{ $inputType }}">
+                <div class="row g-2 mb-3 align-items-center">
                     <div class="col-md-5">
+                        <label class="form-label d-block">Test Input Type</label>
+                        <div class="btn-group btn-group-sm" role="group">
+                            <input type="radio" class="btn-check" name="input_element" id="btn-ie-input" value="input" autocomplete="off" {{ $inputElement === 'input' ? 'checked' : '' }}>
+                            <label class="btn btn-outline-primary px-3" for="btn-ie-input">Input</label>
+
+                            <input type="radio" class="btn-check" name="input_element" id="btn-ie-select" value="select" autocomplete="off" {{ $inputElement === 'select' ? 'checked' : '' }}>
+                            <label class="btn btn-outline-primary px-3" for="btn-ie-select">Select</label>
+
+                            <input type="radio" class="btn-check" name="input_element" id="btn-ie-textarea" value="textarea" autocomplete="off" {{ $inputElement === 'textarea' ? 'checked' : '' }}>
+                            <label class="btn btn-outline-primary px-3" for="btn-ie-textarea">Textarea</label>
+
+                            <input type="radio" class="btn-check" name="input_element" id="btn-ie-formula" value="formula" autocomplete="off" {{ $inputElement === 'formula' ? 'checked' : '' }}>
+                            <label class="btn btn-outline-primary px-3" for="btn-ie-formula">Formula</label>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
                         <label class="form-label">Analytical Method</label>
-                        <input type="text" name="method" value="{{ $primaryParam?->method ?? 'Automated Analyzer' }}" class="form-control">
+                        <input type="text" name="method" id="param-method-input" value="{{ $primaryParam?->method ?? 'Automated Analyzer' }}" class="form-control form-control-sm">
                     </div>
                     <div class="col-md-3">
                         <label class="form-label">Decimal Places</label>
-                        <input type="number" name="decimal_places" value="{{ $primaryParam?->decimal_places ?? 2 }}" min="0" max="4" class="form-control">
+                        <input type="number" name="decimal_places" id="param-decimals-input" value="{{ $primaryParam?->decimal_places ?? 2 }}" min="0" max="4" class="form-control form-control-sm">
+                    </div>
+                </div>
+
+                {{-- Sub-options when Test Input Type = Input (Numeric vs Text) --}}
+                <div id="input-sub-options-box" class="p-3 mb-3 bg-light rounded border" style="{{ $inputElement === 'input' ? '' : 'display: none;' }}">
+                    <div class="row g-2 align-items-center">
+                        <div class="col-md-3">
+                            <label class="form-label d-block">Input Type</label>
+                            <div class="btn-group btn-group-sm" role="group">
+                                <input type="radio" class="btn-check" name="sub_input_type" id="btn-sub-numeric" value="numeric" autocomplete="off" {{ $inputType !== 'text' ? 'checked' : '' }}>
+                                <label class="btn btn-outline-primary px-3" for="btn-sub-numeric">Numeric</label>
+
+                                <input type="radio" class="btn-check" name="sub_input_type" id="btn-sub-text" value="text" autocomplete="off" {{ $inputType === 'text' ? 'checked' : '' }}>
+                                <label class="btn btn-outline-primary px-3" for="btn-sub-text">Text</label>
+                            </div>
+                        </div>
+                        <div class="col-md-9" id="sub-numeric-box" style="{{ $inputType !== 'text' ? '' : 'display: none;' }}">
+                            <div class="row g-2">
+                                <div class="col-md-4">
+                                    <label class="form-label">Default Value</label>
+                                    <input type="text" name="default_value" id="param-default-value" value="{{ $defaultVal }}" class="form-control form-control-sm" placeholder="Optional default">
+                                </div>
+                                <div class="col-md-8">
+                                    <label class="form-label">Restrict Numeric Range (Min / Max)</label>
+                                    <div class="input-group input-group-sm">
+                                        <span class="input-group-text bg-white">Min. Value</span>
+                                        <input type="number" step="any" name="input_min_range" id="param-min-range" value="{{ $inputMinRange }}" class="form-control border-success" placeholder="Min.">
+                                        <input type="number" step="any" name="input_max_range" id="param-max-range" value="{{ $inputMaxRange }}" class="form-control border-danger" placeholder="Max.">
+                                        <span class="input-group-text bg-white">Max Value</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-9" id="sub-text-box" style="{{ $inputType === 'text' ? '' : 'display: none;' }}">
+                            <label class="form-label">Biological Reference Range (Text)</label>
+                            <input type="text" name="text_range" id="param-inline-text-range" value="{{ $bioRefText }}" class="form-control form-control-sm border-success" placeholder="Enter Ref. Range (e.g. Negative, Non-Reactive)">
+                        </div>
+                    </div>
+                </div>
+
+                {{-- Options Dropdown Builder Box --}}
+                <div id="options-builder-box" class="p-3 mb-3 bg-light rounded border" style="{{ $inputType === 'options' ? '' : 'display: none;' }}">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <label class="form-label fw-bold text-primary m-0">
+                            Dropdown Options &amp; Result Interpretation:
+                        </label>
+                        <button type="button" id="btn-add-option-row" class="btn btn-sm btn-success fw-semibold" style="font-size: 11px;">
+                            <i class="uil uil-plus-circle me-1"></i> Add Option
+                        </button>
+                    </div>
+                    <table class="table-master bg-white mb-1" id="table-param-options">
+                        <thead>
+                            <tr>
+                                <th style="width: 40px; text-align: center;">#</th>
+                                <th>Option Value (e.g. 1/20, Positive, Negative)</th>
+                                <th style="width: 190px;">Result Status</th>
+                                <th style="width: 65px; text-align: center;">Remove</th>
+                            </tr>
+                        </thead>
+                        <tbody id="options-tbody">
+                            @php
+                                $initOpts = is_array($primaryParam?->options) ? $primaryParam->options : [];
+                                $initOptState = is_array($primaryParam?->options_state) ? $primaryParam->options_state : [];
+                            @endphp
+                            @foreach($initOpts as $oIdx => $optVal)
+                                @php $optSt = strtolower((string) ($initOptState[$optVal] ?? 'normal')); @endphp
+                                <tr class="option-row">
+                                    <td class="text-center fw-bold opt-idx">{{ $oIdx + 1 }}</td>
+                                    <td><input type="text" class="form-control form-control-sm opt-val-input" value="{{ $optVal }}" placeholder="e.g. 1/20"></td>
+                                    <td>
+                                        <select class="form-select form-select-sm opt-state-select">
+                                            <option value="normal" {{ $optSt !== 'abnormal' ? 'selected' : '' }}>Normal (N)</option>
+                                            <option value="abnormal" {{ $optSt === 'abnormal' ? 'selected' : '' }}>Abnormal / Positive (A)</option>
+                                        </select>
+                                    </td>
+                                    <td class="text-center">
+                                        <button type="button" class="btn btn-xs btn-outline-danger btn-remove-option-row py-0 px-1" style="font-size: 10.5px;"><i class="uil uil-trash-alt"></i></button>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                    <div class="d-flex justify-content-between align-items-center mt-2 gap-2 flex-wrap">
+                        <div class="text-muted small" style="font-size: 10.5px;">
+                            Each option appears in the Result Entry dropdown, and selecting an <strong>Abnormal / Positive</strong> option automatically flags the result.
+                        </div>
+                        <div class="input-group input-group-sm" style="max-width: 280px;">
+                            <span class="input-group-text bg-white">Default Value</span>
+                            <input type="text" name="default_select_value" id="param-default-select-value" value="{{ $defaultSelectVal }}" class="form-control" placeholder="Pre-selected option">
+                        </div>
                     </div>
                 </div>
 
@@ -586,9 +876,27 @@
                         @foreach(['+', '-', '*', '/', '(', ')'] as $op)
                             <button type="button" class="btn btn-sm btn-outline-secondary btn-insert-op font-monospace fw-bold px-2 py-0" data-op="{{ $op }}">{{ $op }}</button>
                         @endforeach
+                        @if($parameters->count() > 1)
+                            <span class="text-muted small ms-2 me-1" style="font-size: 11px;">Parameters:</span>
+                            @foreach($parameters as $fp)
+                                <button type="button" class="btn btn-sm btn-outline-primary btn-insert-op font-monospace px-2 py-0" data-op="{{ $fp->short_code }}">{{ $fp->short_code }}</button>
+                            @endforeach
+                        @endif
                     </div>
                     <div class="text-muted small" style="font-size: 10.5px;">
-                        Use square brackets around component short codes (e.g. <code>[CHOL] - [HDL] - ([TRIG] / 5)</code>).
+                        Use parameter short codes (e.g. <code>CHOL - HDL - (TRIG / 5)</code>).
+                    </div>
+                </div>
+
+                {{-- Test Description for Normal / Abnormal Report --}}
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Test Description for Normal Report</label>
+                        <textarea name="template[normal]" id="template-normal-input" class="form-control form-control-sm" rows="3" placeholder="Interpretation / note shown when result is normal...">{{ $tplNormal }}</textarea>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Test Description for Abnormal Report</label>
+                        <textarea name="template[abnormal]" id="template-abnormal-input" class="form-control form-control-sm" rows="3" placeholder="Interpretation / note shown when result is abnormal...">{{ $tplAbnormal }}</textarea>
                     </div>
                 </div>
 
@@ -613,37 +921,71 @@
                 ['name' => 'Child', 'from' => 366, 'to' => 4015, 'str' => '1y-11y'],
                 ['name' => 'Adult', 'from' => 4016, 'to' => 43800, 'str' => '>11y'],
             ];
+            $allBothSex = $ranges->isNotEmpty() && $ranges->every(fn($r) => $r->sex === 'both');
         @endphp
         <form id="form-save-ranges">
             @csrf
             <div class="master-section-card">
-                <div class="section-card-title">
+                <div class="section-card-title flex-wrap gap-2">
                     <div>
-                        <span><i class="uil uil-chart-bar text-primary me-1"></i> Biological Reference Ranges & Critical Panic Limits</span>
+                        <span><i class="uil uil-chart-bar text-primary me-1"></i> Biological Reference Ranges &amp; Critical Panic Limits</span>
                         <div class="text-muted fw-normal" style="font-size: 11px; margin-top: 2px;">
-                            Resolved dynamically by patient age & sex during result entry.
+                            Resolved dynamically by patient age &amp; sex during result entry.
                         </div>
                     </div>
-                    <button type="button" id="btn-copy-male-to-female" class="btn btn-sm btn-outline-primary fw-semibold" style="font-size: 11px;">
-                        <i class="uil uil-copy me-1"></i> Copy Male Ranges to Female
-                    </button>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        @if($parameters->count() > 1)
+                        <select id="range-param-selector" class="form-select form-select-sm" style="width: auto; font-size: 11px;">
+                            @foreach($parameters as $rp)
+                                <option value="{{ $rp->id }}" {{ $rp->id === $primaryParam?->id ? 'selected' : '' }}>
+                                    Parameter: {{ $rp->name }} ({{ $rp->short_code }})
+                                </option>
+                            @endforeach
+                        </select>
+                        @endif
+                        <div class="form-check form-switch m-0">
+                            <input class="form-check-input" type="checkbox" id="chk-unisex-range" {{ $allBothSex ? 'checked' : '' }}>
+                            <label class="form-check-label fw-semibold" for="chk-unisex-range" style="font-size: 11px;">Same for Male &amp; Female</label>
+                        </div>
+                        <button type="button" id="btn-copy-male-to-female" class="btn btn-sm btn-outline-primary fw-semibold" style="font-size: 11px;">
+                            <i class="uil uil-copy me-1"></i> Copy Male to Female
+                        </button>
+                    </div>
+                </div>
+
+                {{-- Biological Reference Range Type (Within Range / No Lower Limit / No Upper Limit) --}}
+                <div class="d-flex align-items-center gap-2 mb-2 p-2 rounded border" style="background: #f0fdf4;">
+                    <span class="fw-semibold text-dark" style="font-size: 11.5px;">Biological Reference Range:</span>
+                    <div class="form-check form-check-inline m-0">
+                        <input class="form-check-input bio-ref-type-radio" type="radio" name="biological_reference_type" id="brt-within" value="within_range" {{ $bioRefType === 'within_range' ? 'checked' : '' }}>
+                        <label class="form-check-label" for="brt-within" style="font-size: 11.5px;">Within Range</label>
+                    </div>
+                    <div class="form-check form-check-inline m-0">
+                        <input class="form-check-input bio-ref-type-radio" type="radio" name="biological_reference_type" id="brt-no-lower" value="no_lower_limit" {{ $bioRefType === 'no_lower_limit' ? 'checked' : '' }}>
+                        <label class="form-check-label" for="brt-no-lower" style="font-size: 11.5px;">No Lower Limit</label>
+                    </div>
+                    <div class="form-check form-check-inline m-0">
+                        <input class="form-check-input bio-ref-type-radio" type="radio" name="biological_reference_type" id="brt-no-upper" value="no_upper_limit" {{ $bioRefType === 'no_upper_limit' ? 'checked' : '' }}>
+                        <label class="form-check-label" for="brt-no-upper" style="font-size: 11.5px;">No Upper Limit</label>
+                    </div>
                 </div>
 
                 <div class="row g-3">
-                    {{-- Male Matrix --}}
-                    <div class="col-lg-6">
+                    {{-- Male / Unisex Matrix --}}
+                    <div class="{{ $allBothSex ? 'col-12' : 'col-lg-6' }}" id="male-range-col">
                         <div class="p-2 border rounded bg-white">
-                            <h6 class="fw-bold text-primary mb-2 pb-1 border-bottom d-flex align-items-center gap-1" style="font-size: 12px;">
-                                <span>♂ MALE REFERENCE RANGES</span>
+                            <h6 class="fw-bold text-primary mb-2 pb-1 border-bottom d-flex align-items-center gap-1" style="font-size: 12px;" id="male-range-heading">
+                                <span>{{ $allBothSex ? '⚥ UNISEX (ALL GENDERS) REFERENCE RANGES' : '♂ MALE REFERENCE RANGES' }}</span>
                             </h6>
                             <table class="table-master">
                                 <thead>
                                     <tr>
                                         <th>Age Bracket</th>
-                                        <th style="width: 75px;">Norm Low</th>
-                                        <th style="width: 75px;">Norm High</th>
-                                        <th style="width: 75px; color: #f87171 !important;">Panic Low</th>
-                                        <th style="width: 75px; color: #f87171 !important;">Panic High</th>
+                                        <th style="width: 72px;">Norm Low</th>
+                                        <th style="width: 72px;">Norm High</th>
+                                        <th style="width: 72px; color: #f87171 !important;">Panic Low</th>
+                                        <th style="width: 72px; color: #f87171 !important;">Panic High</th>
+                                        <th style="min-width: 110px;">Text Range</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -655,7 +997,7 @@
                                         <td>
                                             <strong>{{ $b['name'] }}</strong>
                                             <div class="text-muted small" style="font-size: 9.5px;">({{ $b['str'] }})</div>
-                                            <input type="hidden" name="ranges[{{ $idx }}][sex]" value="male">
+                                            <input type="hidden" name="ranges[{{ $idx }}][sex]" class="male-sex-input" value="{{ $allBothSex ? 'both' : 'male' }}">
                                             <input type="hidden" name="ranges[{{ $idx }}][group_name]" value="{{ $b['name'] }}">
                                             <input type="hidden" name="ranges[{{ $idx }}][age_from_days]" value="{{ $b['from'] }}">
                                             <input type="hidden" name="ranges[{{ $idx }}][age_to_days]" value="{{ $b['to'] }}">
@@ -664,6 +1006,7 @@
                                         <td><input type="number" step="any" name="ranges[{{ $idx }}][high]" value="{{ $mR?->high }}" class="form-control form-control-sm text-center male-high"></td>
                                         <td><input type="number" step="any" name="ranges[{{ $idx }}][critical_low]" value="{{ $mR?->critical_low }}" class="form-control form-control-sm text-center border-danger male-crit-low" style="background-color: #fef2f2;"></td>
                                         <td><input type="number" step="any" name="ranges[{{ $idx }}][critical_high]" value="{{ $mR?->critical_high }}" class="form-control form-control-sm text-center border-danger male-crit-high" style="background-color: #fef2f2;"></td>
+                                        <td><input type="text" name="ranges[{{ $idx }}][text_range]" value="{{ $mR?->text_range }}" class="form-control form-control-sm male-text-range" placeholder="e.g. Negative"></td>
                                     </tr>
                                     @endforeach
                                 </tbody>
@@ -672,7 +1015,7 @@
                     </div>
 
                     {{-- Female Matrix --}}
-                    <div class="col-lg-6">
+                    <div class="col-lg-6" id="female-range-col" style="{{ $allBothSex ? 'display: none;' : '' }}">
                         <div class="p-2 border rounded bg-white">
                             <h6 class="fw-bold text-danger mb-2 pb-1 border-bottom d-flex align-items-center gap-1" style="font-size: 12px;">
                                 <span>♀ FEMALE REFERENCE RANGES</span>
@@ -681,10 +1024,11 @@
                                 <thead>
                                     <tr>
                                         <th>Age Bracket</th>
-                                        <th style="width: 75px;">Norm Low</th>
-                                        <th style="width: 75px;">Norm High</th>
-                                        <th style="width: 75px; color: #f87171 !important;">Panic Low</th>
-                                        <th style="width: 75px; color: #f87171 !important;">Panic High</th>
+                                        <th style="width: 72px;">Norm Low</th>
+                                        <th style="width: 72px;">Norm High</th>
+                                        <th style="width: 72px; color: #f87171 !important;">Panic Low</th>
+                                        <th style="width: 72px; color: #f87171 !important;">Panic High</th>
+                                        <th style="min-width: 110px;">Text Range</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -706,6 +1050,7 @@
                                         <td><input type="number" step="any" name="ranges[{{ $fIdx }}][high]" value="{{ $fR?->high }}" class="form-control form-control-sm text-center female-high"></td>
                                         <td><input type="number" step="any" name="ranges[{{ $fIdx }}][critical_low]" value="{{ $fR?->critical_low }}" class="form-control form-control-sm text-center border-danger female-crit-low" style="background-color: #fef2f2;"></td>
                                         <td><input type="number" step="any" name="ranges[{{ $fIdx }}][critical_high]" value="{{ $fR?->critical_high }}" class="form-control form-control-sm text-center border-danger female-crit-high" style="background-color: #fef2f2;"></td>
+                                        <td><input type="text" name="ranges[{{ $fIdx }}][text_range]" value="{{ $fR?->text_range }}" class="form-control form-control-sm female-text-range" placeholder="e.g. Negative"></td>
                                     </tr>
                                     @endforeach
                                 </tbody>
@@ -716,7 +1061,7 @@
 
                 <div class="mt-3 text-end">
                     <button type="button" id="btn-save-ranges-all" class="btn btn-primary fw-bold px-4 shadow-sm" style="background-color: #0284c7; border-color: #0369a1; font-size: 12px;">
-                        <i class="uil uil-check-circle me-1"></i> Save Reference Ranges & Sync Matrix
+                        <i class="uil uil-check-circle me-1"></i> Save Reference Ranges &amp; Sync Matrix
                     </button>
                 </div>
             </div>
@@ -777,6 +1122,18 @@
                             </td>
                         </tr>
                         @endforeach
+                        <tr class="table-light">
+                            <td>
+                                <strong>Estimated Internal Cost</strong>
+                                <div class="text-muted small" style="font-size: 10px;">Reagent &amp; processing cost for margin tracking</div>
+                            </td>
+                            <td style="text-align: right;">
+                                <div class="input-group input-group-sm">
+                                    <span class="input-group-text bg-light">₹</span>
+                                    <input type="number" step="0.01" name="cost" value="{{ $itemCost }}" class="form-control text-end">
+                                </div>
+                            </td>
+                        </tr>
                     </tbody>
                 </table>
 
@@ -789,6 +1146,26 @@
         </form>
     </div>
 
+</div>
+
+{{-- Quick Add Unit Modal --}}
+<div class="modal fade" id="addUnitModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-sm modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header py-2" style="background: #252f4a; color: #fff;">
+                <h6 class="modal-title fw-bold" style="font-size: 13px;"><i class="uil uil-plus-circle me-1"></i> Add New Unit</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-3">
+                <label class="form-label fw-semibold" for="new-unit-name-input">Unit Name <span class="text-danger">*</span></label>
+                <input type="text" id="new-unit-name-input" class="form-control form-control-sm" placeholder="e.g. mg/dL, U/L, %" maxlength="50">
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" id="btn-save-new-unit" class="btn btn-sm btn-success fw-semibold">Save Unit</button>
+            </div>
+        </div>
+    </div>
 </div>
 @endsection
 
@@ -807,13 +1184,362 @@
             $('#' + $(this).data('tab')).fadeIn(100);
         });
 
-        // 2. Input Type change triggers formula box toggle
-        $('#param-input-type').on('change', function() {
-            if ($(this).val() === 'formula') {
-                $('#formula-builder-box').slideDown(120);
-            } else {
-                $('#formula-builder-box').slideUp(120);
+        // 1b. Sample Requirement multi-row add/remove
+        $('#btn-add-sample-row').on('click', function() {
+            const firstRow = $('#sample-rows-tbody tr.sample-req-row:first');
+            const clone = firstRow.clone();
+            clone.find('input[type="number"]').val('2.0');
+            $('#sample-rows-tbody').append(clone);
+        });
+
+        $(document).on('click', '.btn-remove-sample-row', function() {
+            if ($('#sample-rows-tbody tr.sample-req-row').length <= 1) {
+                if (window.lisToast) window.lisToast('At least one sample row is required.', 'warning');
+                else alert('At least one sample row is required.');
+                return;
             }
+            $(this).closest('tr').remove();
+        });
+
+        // 2. Test Input Type & Sub-Input Type handlers (Input/Select/Textarea/Formula)
+        function syncInputTypeState() {
+            const ie = $('input[name="input_element"]:checked').val() || 'input';
+            const sub = $('input[name="sub_input_type"]:checked').val() || 'numeric';
+
+            if (ie === 'input') {
+                $('#input-sub-options-box').slideDown(100);
+                $('#options-builder-box').slideUp(100);
+                $('#formula-builder-box').slideUp(100);
+                if (sub === 'text') {
+                    $('#sub-numeric-box').hide();
+                    $('#sub-text-box').show();
+                    $('#param-input-type').val('text');
+                } else {
+                    $('#sub-text-box').hide();
+                    $('#sub-numeric-box').show();
+                    $('#param-input-type').val('numeric');
+                }
+            } else if (ie === 'select') {
+                $('#input-sub-options-box').slideUp(100);
+                $('#options-builder-box').slideDown(100);
+                $('#formula-builder-box').slideUp(100);
+                $('#param-input-type').val('options');
+            } else if (ie === 'textarea') {
+                $('#input-sub-options-box').slideUp(100);
+                $('#options-builder-box').slideUp(100);
+                $('#formula-builder-box').slideUp(100);
+                $('#param-input-type').val('text');
+            } else if (ie === 'formula') {
+                $('#input-sub-options-box').slideUp(100);
+                $('#options-builder-box').slideUp(100);
+                $('#formula-builder-box').slideDown(100);
+                $('#param-input-type').val('formula');
+            }
+        }
+
+        $('input[name="input_element"], input[name="sub_input_type"]').on('change', syncInputTypeState);
+
+        // Quick Add Unit Modal
+        $('#btn-open-add-unit').on('click', function() {
+            $('#new-unit-name-input').val('');
+            const modalEl = document.getElementById('addUnitModal');
+            if (modalEl && typeof bootstrap !== 'undefined') {
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                setTimeout(() => $('#new-unit-name-input').focus(), 200);
+            }
+        });
+
+        $('#btn-save-new-unit').on('click', function() {
+            const unitName = $('#new-unit-name-input').val().trim();
+            if (!unitName) {
+                alert('Please enter a unit name.');
+                return;
+            }
+            const btn = $(this);
+            btn.prop('disabled', true).text('Saving...');
+            $.post("{{ route('lab.masters.units.store') }}", {
+                _token: $('meta[name="csrf-token"]').attr('content'),
+                unit_name: unitName
+            }).done(function(res) {
+                if (res.success && res.unit) {
+                    const uName = res.unit.unit_name;
+                    const sel = $('#param-unit-input');
+                    if (sel.find('option').filter((_, o) => o.value.toLowerCase() === uName.toLowerCase()).length === 0) {
+                        sel.append($('<option>', { value: uName, text: uName }));
+                    }
+                    sel.val(uName);
+                    const modalEl = document.getElementById('addUnitModal');
+                    if (modalEl && typeof bootstrap !== 'undefined') {
+                        bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                    }
+                    if (window.lisToast) window.lisToast(res.message || 'Unit added.', 'success');
+                }
+            }).fail(function(xhr) {
+                alert(xhr.responseJSON?.message || 'Failed to add unit.');
+            }).always(function() {
+                btn.prop('disabled', false).text('Save Unit');
+            });
+        });
+
+        // Biological Reference Range Type (Within Range / No Lower Limit / No Upper Limit)
+        function applyBioRefType(refType) {
+            $('.male-low, .male-crit-low, .female-low, .female-crit-low, .male-high, .male-crit-high, .female-high, .female-crit-high')
+                .prop('readonly', false)
+                .css('opacity', '1');
+
+            if (refType === 'no_lower_limit') {
+                $('.male-low, .male-crit-low, .female-low, .female-crit-low')
+                    .val('')
+                    .prop('readonly', true)
+                    .css('opacity', '0.5');
+            } else if (refType === 'no_upper_limit') {
+                $('.male-high, .male-crit-high, .female-high, .female-crit-high')
+                    .val('')
+                    .prop('readonly', true)
+                    .css('opacity', '0.5');
+            }
+        }
+        $('.bio-ref-type-radio').on('change', function() {
+            applyBioRefType($(this).val());
+        });
+        applyBioRefType($('.bio-ref-type-radio:checked').val() || 'within_range');
+
+        function renderOptionsTable(opts, optState) {
+            const tbody = $('#options-tbody').empty();
+            const list = Array.isArray(opts) ? opts : [];
+            const stateMap = (optState && typeof optState === 'object') ? optState : {};
+            list.forEach((val, idx) => {
+                const st = String(stateMap[val] || 'normal').toLowerCase() === 'abnormal' ? 'abnormal' : 'normal';
+                const safeVal = $('<div>').text(val).html();
+                tbody.append(`
+                    <tr class="option-row">
+                        <td class="text-center fw-bold opt-idx">${idx + 1}</td>
+                        <td><input type="text" class="form-control form-control-sm opt-val-input" value="${safeVal}" placeholder="e.g. 1/20"></td>
+                        <td>
+                            <select class="form-select form-select-sm opt-state-select">
+                                <option value="normal" ${st !== 'abnormal' ? 'selected' : ''}>Normal (N)</option>
+                                <option value="abnormal" ${st === 'abnormal' ? 'selected' : ''}>Abnormal / Positive (A)</option>
+                            </select>
+                        </td>
+                        <td class="text-center">
+                            <button type="button" class="btn btn-xs btn-outline-danger btn-remove-option-row py-0 px-1" style="font-size: 10.5px;"><i class="uil uil-trash-alt"></i></button>
+                        </td>
+                    </tr>
+                `);
+            });
+        }
+
+        function renumberOptionsRows() {
+            $('#options-tbody tr.option-row').each(function(idx) {
+                $(this).find('.opt-idx').text(idx + 1);
+            });
+        }
+
+        $('#btn-add-option-row').on('click', function() {
+            const nextIdx = $('#options-tbody tr.option-row').length + 1;
+            $('#options-tbody').append(`
+                <tr class="option-row">
+                    <td class="text-center fw-bold opt-idx">${nextIdx}</td>
+                    <td><input type="text" class="form-control form-control-sm opt-val-input" value="" placeholder="e.g. 1/20"></td>
+                    <td>
+                        <select class="form-select form-select-sm opt-state-select">
+                            <option value="normal" selected>Normal (N)</option>
+                            <option value="abnormal">Abnormal / Positive (A)</option>
+                        </select>
+                    </td>
+                    <td class="text-center">
+                        <button type="button" class="btn btn-xs btn-outline-danger btn-remove-option-row py-0 px-1" style="font-size: 10.5px;"><i class="uil uil-trash-alt"></i></button>
+                    </td>
+                </tr>
+            `);
+            $('#options-tbody tr.option-row:last .opt-val-input').focus();
+        });
+
+        $(document).on('click', '.btn-remove-option-row', function() {
+            $(this).closest('tr').remove();
+            renumberOptionsRows();
+        });
+
+        // 2b. Multi-parameter editor: load row into form / add new / reorder / delete
+        $(document).on('click', '.btn-edit-param-row', function() {
+            const row = $(this).closest('tr');
+            const pType = row.data('input-type') || 'numeric';
+            $('#param-id-input').val(row.data('param-id'));
+            $('#param-sort-order-input').val(row.data('sort-order'));
+            $('#param-name-input').val(row.data('param-name'));
+            $('#param-short-code').val(row.data('short-code'));
+            $('#param-unit-input').val(row.data('unit'));
+            if (pType === 'options') {
+                $('#btn-ie-select').prop('checked', true);
+            } else if (pType === 'formula') {
+                $('#btn-ie-formula').prop('checked', true);
+            } else {
+                $('#btn-ie-input').prop('checked', true);
+                if (pType === 'text') $('#btn-sub-text').prop('checked', true);
+                else $('#btn-sub-numeric').prop('checked', true);
+            }
+            syncInputTypeState();
+            $('#param-method-input').val(row.data('method'));
+            $('#param-decimals-input').val(row.data('decimal-places'));
+            $('#formula-input').val(row.data('formula'));
+            renderOptionsTable(row.data('options'), row.data('options-state'));
+            $('#param-editor-mode-title').text('Editing: ' + row.data('param-name'));
+            $('#param-name-input').focus();
+        });
+
+        $('#btn-new-parameter').on('click', function() {
+            const nextOrder = $('#params-list-tbody tr[data-param-id]').length + 1;
+            $('#param-id-input').val('');
+            $('#param-sort-order-input').val(nextOrder);
+            $('#param-name-input').val('');
+            $('#param-short-code').val('');
+            $('#param-unit-input').val('');
+            $('#btn-ie-input').prop('checked', true);
+            $('#btn-sub-numeric').prop('checked', true);
+            syncInputTypeState();
+            $('#param-method-input').val('Automated Analyzer');
+            $('#param-decimals-input').val(2);
+            $('#formula-input').val('');
+            renderOptionsTable([], {});
+            $('#param-editor-mode-title').text('New Parameter Configuration');
+            $('#param-name-input').focus();
+        });
+
+        function persistParameterOrder() {
+            const ids = [];
+            $('#params-list-tbody tr[data-param-id]').each(function(idx) {
+                $(this).find('.param-sort-idx').text(idx + 1);
+                ids.push($(this).data('param-id'));
+            });
+            if (!ids.length) return;
+            $.post("{{ route('lab.masters.tests.parameters.reorder', $test->id) }}", {
+                _token: $('meta[name="csrf-token"]').attr('content'),
+                parameter_ids: ids
+            }).done(function(res) {
+                if (window.lisToast) window.lisToast(res.message || 'Order saved.', 'info');
+            });
+        }
+
+        $(document).on('click', '.btn-move-param-up', function() {
+            const row = $(this).closest('tr');
+            const prev = row.prev('tr[data-param-id]');
+            if (prev.length) {
+                row.insertBefore(prev);
+                persistParameterOrder();
+            }
+        });
+
+        $(document).on('click', '.btn-move-param-down', function() {
+            const row = $(this).closest('tr');
+            const next = row.next('tr[data-param-id]');
+            if (next.length) {
+                row.insertAfter(next);
+                persistParameterOrder();
+            }
+        });
+
+        $(document).on('click', '.btn-delete-param-row', function() {
+            const pid = $(this).data('param-id');
+            const pname = $(this).data('param-name');
+            if (!confirm('Remove parameter "' + pname + '" from this test? Historical patient reports will remain intact.')) return;
+
+            $.ajax({
+                url: "/lab/masters/tests/{{ $test->id }}/parameters/" + pid,
+                type: 'DELETE',
+                data: { _token: $('meta[name="csrf-token"]').attr('content') },
+                success: function(res) {
+                    if (window.lisToast) window.lisToast(res.message || 'Parameter removed.', 'warning');
+                    setTimeout(() => window.location.reload(), 350);
+                },
+                error: function(xhr) {
+                    alert(xhr.responseJSON?.message || 'Failed to remove parameter.');
+                }
+            });
+        });
+
+        // 2c. Unisex toggle on Reference Ranges tab
+        $('#chk-unisex-range').on('change', function() {
+            const isUnisex = $(this).is(':checked');
+            if (isUnisex) {
+                $('#female-range-col').hide();
+                $('#male-range-col').removeClass('col-lg-6').addClass('col-12');
+                $('#male-range-heading').text('⚥ UNISEX (ALL GENDERS) REFERENCE RANGES');
+                $('.male-sex-input').val('both');
+            } else {
+                $('#female-range-col').show();
+                $('#male-range-col').removeClass('col-12').addClass('col-lg-6');
+                $('#male-range-heading').text('♂ MALE REFERENCE RANGES');
+                $('.male-sex-input').val('male');
+            }
+        });
+
+        // 2d. Parameter selector in Reference Ranges tab
+        @php
+            $paramsRangeMap = $parameters->mapWithKeys(function($p) {
+                return [$p->id => [
+                    'id' => $p->id,
+                    'name' => $p->name,
+                    'short_code' => $p->short_code,
+                    'unit' => $p->unit,
+                    'input_type' => $p->input_type,
+                    'method' => $p->method,
+                    'decimal_places' => $p->decimal_places,
+                    'formula' => $p->formula,
+                    'options' => $p->options ?? [],
+                    'options_state' => $p->options_state ?? [],
+                    'sort_order' => $p->sort_order,
+                    'ranges' => $p->referenceRanges->map(fn($r) => [
+                        'sex' => $r->sex,
+                        'age_from_days' => $r->age_from_days,
+                        'low' => $r->low,
+                        'high' => $r->high,
+                        'critical_low' => $r->critical_low,
+                        'critical_high' => $r->critical_high,
+                        'text_range' => $r->text_range,
+                    ])->values(),
+                ]];
+            });
+        @endphp
+        const paramsRangeMap = @json($paramsRangeMap);
+        const ageBrackets = [0, 31, 366, 4016];
+
+        $('#range-param-selector').on('change', function() {
+            const pid = $(this).val();
+            const p = paramsRangeMap[pid];
+            if (!p) return;
+
+            // Sync hidden form-save-parameters so saving ranges targets this parameter
+            $('#param-id-input').val(p.id);
+            $('#param-sort-order-input').val(p.sort_order || 1);
+            $('#param-name-input').val(p.name);
+            $('#param-short-code').val(p.short_code);
+            $('#param-unit-input').val(p.unit || '');
+            $('#param-input-type').val(p.input_type || 'numeric');
+            $('#param-method-input').val(p.method || 'Automated Analyzer');
+            $('#param-decimals-input').val(p.decimal_places ?? 2);
+            $('#formula-input').val(p.formula || '');
+            renderOptionsTable(p.options || [], p.options_state || {});
+
+            const allBoth = p.ranges.length > 0 && p.ranges.every(r => r.sex === 'both');
+            $('#chk-unisex-range').prop('checked', allBoth).trigger('change');
+
+            ageBrackets.forEach((fromDays, idx) => {
+                const mR = p.ranges.find(r => (r.sex === 'male' || r.sex === 'both') && Number(r.age_from_days) === fromDays);
+                const fR = p.ranges.find(r => (r.sex === 'female' || r.sex === 'both') && Number(r.age_from_days) === fromDays);
+
+                $(`input[name="ranges[${idx}][low]"]`).val(mR?.low ?? '');
+                $(`input[name="ranges[${idx}][high]"]`).val(mR?.high ?? '');
+                $(`input[name="ranges[${idx}][critical_low]"]`).val(mR?.critical_low ?? '');
+                $(`input[name="ranges[${idx}][critical_high]"]`).val(mR?.critical_high ?? '');
+                $(`input[name="ranges[${idx}][text_range]"]`).val(mR?.text_range ?? '');
+
+                const fIdx = idx + 4;
+                $(`input[name="ranges[${fIdx}][low]"]`).val(fR?.low ?? '');
+                $(`input[name="ranges[${fIdx}][high]"]`).val(fR?.high ?? '');
+                $(`input[name="ranges[${fIdx}][critical_low]"]`).val(fR?.critical_low ?? '');
+                $(`input[name="ranges[${fIdx}][critical_high]"]`).val(fR?.critical_high ?? '');
+                $(`input[name="ranges[${fIdx}][text_range]"]`).val(fR?.text_range ?? '');
+            });
         });
 
         // 3. Insert operator into formula input
@@ -837,6 +1563,7 @@
                 $(`input[name="ranges[${fIdx}][high]"]`).val(high);
                 $(`input[name="ranges[${fIdx}][critical_low]"]`).val(critLow);
                 $(`input[name="ranges[${fIdx}][critical_high]"]`).val(critHigh);
+                $(`input[name="ranges[${fIdx}][text_range]"]`).val($(`input[name="ranges[${i}][text_range]"]`).val());
             }
             if (window.lisToast) {
                 window.lisToast('Copied Male ranges to Female successfully.', 'info');
@@ -866,8 +1593,11 @@
                     </td>
                     <td><span class="badge bg-light text-dark border font-monospace">${safeCode}</span></td>
                     <td><strong>${safeName}</strong></td>
-                    <td style="text-align: center;">
-                        <button type="button" class="btn btn-sm btn-outline-danger" style="font-size: 10.5px; padding: 1.5px 7px;" onclick="removeComponentRow(this, ${id}, '${safeName.replace(/'/g, "\\'")}', '${safeCode}');" title="Remove test from profile">
+                    <td style="text-align: center;" class="text-nowrap">
+                        <button type="button" class="btn btn-sm btn-outline-secondary btn-move-comp-up" style="font-size: 10.5px; padding: 1.5px 6px;" title="Move Up"><i class="uil uil-arrow-up"></i></button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary btn-move-comp-down me-1" style="font-size: 10.5px; padding: 1.5px 6px;" title="Move Down"><i class="uil uil-arrow-down"></i></button>
+                        <a href="/lab/masters/tests/${id}/edit" target="_blank" class="btn btn-sm btn-outline-primary me-1" style="font-size: 10.5px; padding: 1.5px 6px;" title="Open Component Test"><i class="uil uil-external-link-alt"></i></a>
+                        <button type="button" class="btn btn-sm btn-outline-danger" style="font-size: 10.5px; padding: 1.5px 7px;" onclick="if(confirm('Remove ${safeName.replace(/'/g, "\\'")} from this profile?')) removeComponentRow(this, ${id}, '${safeName.replace(/'/g, "\\'")}', '${safeCode}');" title="Remove test from profile">
                             <i class="uil uil-trash-alt me-1"></i>Remove
                         </button>
                     </td>
@@ -908,7 +1638,28 @@
         function updateComponentCountBadge() {
             const count = $('#components-tbody input[name="component_ids[]"]').length;
             $('#badge-components-count').text(count + ' Components');
+            $('#components-tbody tr').each(function(idx) {
+                $(this).find('.comp-seq-badge, .badge:first').first().text('#' + (idx + 1));
+            });
         }
+
+        $(document).on('click', '.btn-move-comp-up', function() {
+            const row = $(this).closest('tr');
+            const prev = row.prev('tr');
+            if (prev.length) {
+                row.insertBefore(prev);
+                updateComponentCountBadge();
+            }
+        });
+
+        $(document).on('click', '.btn-move-comp-down', function() {
+            const row = $(this).closest('tr');
+            const next = row.next('tr');
+            if (next.length) {
+                row.insertAfter(next);
+                updateComponentCountBadge();
+            }
+        });
 
         // 7. Save Parameters only (AJAX)
         $('#btn-save-parameters-only').on('click', function() {
@@ -916,13 +1667,40 @@
             btn.prop('disabled', true).html('<i class="uil uil-spinner uil-spin me-1"></i> Saving...');
             const formData = $('#form-save-parameters').serializeArray();
             const payload = {};
-            formData.forEach(item => payload[item.name] = item.value);
+            formData.forEach(item => {
+                if (item.name === 'template[normal]' || item.name === 'template[abnormal]') return;
+                payload[item.name] = item.value;
+            });
+            payload.template = {
+                normal: $('#template-normal-input').val() || '',
+                abnormal: $('#template-abnormal-input').val() || ''
+            };
+            payload.biological_reference_type = $('.bio-ref-type-radio:checked').val() || 'within_range';
 
-            $.post("{{ route('lab.masters.tests.parameters', $test->id) }}", payload)
+            const opts = [];
+            const optState = {};
+            $('#options-tbody tr.option-row').each(function() {
+                const v = $(this).find('.opt-val-input').val().trim();
+                const st = $(this).find('.opt-state-select').val() || 'normal';
+                if (v !== '') {
+                    opts.push(v);
+                    optState[v] = st;
+                }
+            });
+            payload.options = opts;
+            payload.options_state = optState;
+
+            $.ajax({
+                url: "{{ route('lab.masters.tests.parameters', $test->id) }}",
+                type: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify(payload)
+            })
             .done(function(res) {
                 if (res.success) {
                     if (window.lisToast) window.lisToast(res.message, 'success');
                     else alert(res.message);
+                    setTimeout(() => window.location.reload(), 400);
                 }
             })
             .fail(function(xhr) {
@@ -936,12 +1714,28 @@
         // 8. Save Reference Ranges (AJAX)
         $('#btn-save-ranges-all').on('click', function() {
             const btn = $(this);
+            let rangeData = $('#form-save-ranges').serialize();
+            if ($('#chk-unisex-range').is(':checked')) {
+                // Only submit male/both rows (indices 0..3) when unisex is active
+                rangeData = $('#form-save-ranges').find('input:not([name^="ranges[4]"], [name^="ranges[5]"], [name^="ranges[6]"], [name^="ranges[7]"])').serialize();
+            }
+
+            let optsQuery = '';
+            $('#options-tbody tr.option-row').each(function(idx) {
+                const v = $(this).find('.opt-val-input').val().trim();
+                const st = $(this).find('.opt-state-select').val() || 'normal';
+                if (v !== '') {
+                    optsQuery += '&options[' + idx + ']=' + encodeURIComponent(v);
+                    optsQuery += '&options_state[' + encodeURIComponent(v) + ']=' + encodeURIComponent(st);
+                }
+            });
+
             btn.prop('disabled', true).html('<i class="uil uil-spinner uil-spin me-1"></i> Saving Ranges...');
 
             $.ajax({
                 url: "{{ route('lab.masters.tests.parameters', $test->id) }}",
                 type: "POST",
-                data: $('#form-save-parameters').serialize() + '&' + $('#form-save-ranges').serialize(),
+                data: $('#form-save-parameters').serialize() + '&' + rangeData + optsQuery,
                 success: function(res) {
                     if (res.success) {
                         if (window.lisToast) window.lisToast(res.message, 'success');

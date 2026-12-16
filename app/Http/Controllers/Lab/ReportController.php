@@ -66,7 +66,7 @@ class ReportController extends Controller
             'visit',
             'items.service',
             'items.legacyGenBill',
-            'items.resultValues.parameter',
+            'items.resultValues.parameter.service',
             'items.specimens',
             'specimens',
             'latestReport.verifiedByUser',

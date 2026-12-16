@@ -7,18 +7,23 @@ namespace App\Http\Controllers\Lab;
 use App\Domain\Lab\Actions\SaveResults;
 use App\Domain\Lab\Models\LabCriticalAcknowledgement;
 use App\Domain\Lab\Models\LabOrder;
+use App\Domain\Lab\Models\LabOrderEvent;
 use App\Domain\Lab\Models\LabOrderItem;
 use App\Domain\Lab\Models\LabParameter;
+use App\Domain\Lab\Models\LabReferenceRange;
 use App\Domain\Lab\Models\LabResultValue;
+use App\Domain\Lab\Services\FlagCalculator;
 use App\Domain\Lab\Services\FormulaEvaluator;
 use App\Domain\Lab\Services\PriceResolver;
 use App\Domain\Lab\Services\ReferenceRangeResolver;
 use App\Domain\Lab\States\LabState;
 use App\Http\Controllers\Controller;
 use App\Models\Legacy\HospitalService;
+use App\Models\Legacy\InvestigationGroupTestIndex;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class ResultController extends Controller
@@ -27,7 +32,8 @@ class ResultController extends Controller
         protected SaveResults $saveResults,
         protected FormulaEvaluator $formulaEvaluator,
         protected ReferenceRangeResolver $rangeResolver,
-        protected PriceResolver $priceResolver
+        protected PriceResolver $priceResolver,
+        protected FlagCalculator $flagCalculator
     ) {}
 
     /**
@@ -181,8 +187,9 @@ class ResultController extends Controller
         ]);
 
         $patient = $order->patient;
-        $ageInDays = $patient ? $this->rangeResolver->calculateAgeInDays((int) $patient->age) : 365 * 30;
-        $sex = $patient ? (string) $patient->sex : 'both';
+        $ageInDays = $this->rangeResolver->resolveAgeInDaysForPatient($patient);
+        $sex = $this->rangeResolver->normalizeSex($patient ? (string) $patient->sex : 'both');
+        $ageBracket = $this->rangeResolver->resolveBracketForAge($ageInDays);
 
         // Build item grids with component tests, parameters and resolved reference ranges
         $itemGrids = [];
@@ -196,8 +203,8 @@ class ResultController extends Controller
                     ->orderBy('sort_order')
                     ->get();
 
-                // Auto-provision fallback if no parameter record exists yet
-                if ($params->isEmpty()) {
+                // Auto-provision fallback if no parameter record exists yet (and wasn't intentionally removed)
+                if ($params->isEmpty() && LabParameter::withTrashed()->where('service_id', $compSrv->id)->doesntExist()) {
                     $inputAttrs = is_array($compSrv->input_attributes)
                         ? $compSrv->input_attributes
                         : json_decode((string) $compSrv->input_attributes, true);
@@ -208,9 +215,21 @@ class ResultController extends Controller
                             : (string) $inputAttrs['unit'])
                         : '';
 
-                    $inputType = is_array($inputAttrs) && isset($inputAttrs['input_type']) && in_array($inputAttrs['input_type'], ['numeric', 'text', 'options', 'formula'], true)
-                        ? (string) $inputAttrs['input_type']
-                        : 'numeric';
+                    $options = is_array($inputAttrs) && ! empty($inputAttrs['options']) && is_array($inputAttrs['options'])
+                        ? array_values(array_filter(array_map('trim', $inputAttrs['options']), fn ($v) => $v !== ''))
+                        : null;
+                    $optionsState = is_array($inputAttrs) && ! empty($inputAttrs['options_state']) && is_array($inputAttrs['options_state'])
+                        ? $inputAttrs['options_state']
+                        : null;
+
+                    $inputType = 'numeric';
+                    if (is_array($inputAttrs)) {
+                        if (($inputAttrs['input_element'] ?? '') === 'select' || ! empty($options)) {
+                            $inputType = 'options';
+                        } elseif (isset($inputAttrs['input_type']) && in_array($inputAttrs['input_type'], ['numeric', 'text', 'options', 'formula'], true)) {
+                            $inputType = (string) $inputAttrs['input_type'];
+                        }
+                    }
 
                     $params = collect([
                         LabParameter::firstOrCreate(
@@ -221,6 +240,8 @@ class ResultController extends Controller
                             [
                                 'name' => $compSrv->service ?: 'Test Result',
                                 'input_type' => $inputType,
+                                'options' => $options,
+                                'options_state' => $optionsState,
                                 'unit' => $unit,
                             ]
                         ),
@@ -255,9 +276,16 @@ class ResultController extends Controller
             ];
         }
 
+        $testUnits = DB::table('inv_test_units')->orderBy('unit_name')->get(['id', 'unit_name']);
+
         return view('lab.results.entry', [
             'order' => $order,
             'itemGrids' => $itemGrids,
+            'isAdmin' => auth()->user()?->isAdmin() ?? false,
+            'testUnits' => $testUnits,
+            'ageInDays' => $ageInDays,
+            'ageBracket' => $ageBracket,
+            'patientSex' => $sex,
         ]);
     }
 
@@ -401,6 +429,368 @@ class ResultController extends Controller
             'success' => true,
             'message' => 'Outsourced report uploaded and attached.',
             'path' => $path,
+        ]);
+    }
+
+    /**
+     * Admin-only: Update a parameter's unit and biological reference range directly from result entry.
+     */
+    public function updateParameterMeta(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || ! $user->isAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Only administrators can edit unit or biological reference range.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'order_item_id' => ['required', 'integer', 'exists:lab_order_items,id'],
+            'parameter_id' => ['required', 'integer', 'exists:lab_parameters,id'],
+            'input_type' => ['nullable', 'string', 'in:numeric,text,options,formula'],
+            'input_element' => ['nullable', 'string', 'in:input,select,textarea,formula'],
+            'unit' => ['nullable', 'string', 'max:50'],
+            'formula' => ['nullable', 'string', 'max:500'],
+            'input_min_range' => ['nullable', 'numeric'],
+            'input_max_range' => ['nullable', 'numeric'],
+            'default_value' => ['nullable', 'string', 'max:255'],
+            'default_select_value' => ['nullable', 'string', 'max:255'],
+            'biological_reference_type' => ['nullable', 'string', 'in:within_range,no_lower_limit,no_upper_limit'],
+            'template' => ['nullable', 'array'],
+            'template.normal' => ['nullable', 'string'],
+            'template.abnormal' => ['nullable', 'string'],
+            'options' => ['nullable', 'array'],
+            'options.*' => ['nullable', 'string', 'max:150'],
+            'options_state' => ['nullable', 'array'],
+            'low' => ['nullable', 'numeric'],
+            'high' => ['nullable', 'numeric'],
+            'critical_low' => ['nullable', 'numeric'],
+            'critical_high' => ['nullable', 'numeric'],
+            'text_range' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $low = isset($data['low']) && $data['low'] !== '' ? (float) $data['low'] : null;
+        $high = isset($data['high']) && $data['high'] !== '' ? (float) $data['high'] : null;
+        $critLow = isset($data['critical_low']) && $data['critical_low'] !== '' ? (float) $data['critical_low'] : null;
+        $critHigh = isset($data['critical_high']) && $data['critical_high'] !== '' ? (float) $data['critical_high'] : null;
+
+        if ($low !== null && $high !== null && $low > $high) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Reference Range Min (Low) cannot be greater than Max (High).',
+            ], 422);
+        }
+
+        if ($critLow !== null && $critHigh !== null && $critLow > $critHigh) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Critical Panic Low cannot be greater than Critical Panic High.',
+            ], 422);
+        }
+
+        $unit = trim((string) ($data['unit'] ?? ''));
+        $textRange = trim((string) ($data['text_range'] ?? ''));
+        $textRangeVal = $textRange !== '' ? $textRange : null;
+
+        $payload = DB::transaction(function () use ($data, $user, $unit, $low, $high, $critLow, $critHigh, $textRangeVal) {
+            $orderItem = LabOrderItem::with('order.patient')->findOrFail($data['order_item_id']);
+            $param = LabParameter::with('service')->findOrFail($data['parameter_id']);
+
+            $oldUnit = $param->unit;
+            $param->unit = $unit !== '' ? $unit : null;
+
+            if (! empty($data['input_type'])) {
+                $param->input_type = $data['input_type'];
+            }
+
+            if (array_key_exists('formula', $data)) {
+                $fStr = trim((string) ($data['formula'] ?? ''));
+                $param->formula = $fStr !== '' ? $fStr : null;
+            }
+
+            if (array_key_exists('options', $data)) {
+                $cleanOpts = is_array($data['options'])
+                    ? array_values(array_filter(array_map(fn ($v) => trim((string) $v), $data['options']), fn ($v) => $v !== ''))
+                    : [];
+                $param->options = ! empty($cleanOpts) ? $cleanOpts : null;
+            }
+
+            if (array_key_exists('options_state', $data)) {
+                $param->options_state = is_array($data['options_state']) && ! empty($data['options_state'])
+                    ? $data['options_state']
+                    : null;
+            }
+
+            $param->save();
+
+            // Dual-write to hospital_services.input_attributes so Master & legacy stay in sync
+            $savedIA = [];
+            if ($param->service) {
+                $compSrv = $param->service;
+                $ia = is_array($compSrv->input_attributes)
+                    ? $compSrv->input_attributes
+                    : (json_decode((string) $compSrv->input_attributes, true) ?: []);
+
+                $ia['input_element'] = (string) ($data['input_element'] ?? match ($param->input_type) {
+                    'options' => 'select',
+                    'formula' => 'formula',
+                    'text' => $ia['input_element'] ?? 'input',
+                    default => 'input',
+                });
+                $ia['input_type'] = $param->input_type === 'numeric' ? 'number' : 'text';
+                $ia['unit'] = $param->unit;
+                $ia['formula'] = $param->formula;
+                $ia['options'] = $param->options ?? [];
+                $ia['options_state'] = $param->options_state ?? [];
+                $ia['input_min_range'] = $data['input_min_range'] ?? ($ia['input_min_range'] ?? '');
+                $ia['input_max_range'] = $data['input_max_range'] ?? ($ia['input_max_range'] ?? '');
+                $ia['default_value'] = $data['default_value'] ?? ($ia['default_value'] ?? '');
+                $ia['default_select_value'] = $data['default_select_value'] ?? ($ia['default_select_value'] ?? '');
+                $ia['biological_reference_type'] = $data['biological_reference_type'] ?? ($ia['biological_reference_type'] ?? 'within_range');
+                if ($textRangeVal !== null) {
+                    $ia['biological_reference_range_text'] = $textRangeVal;
+                }
+                if (isset($data['template']) && is_array($data['template'])) {
+                    $ia['template'] = [
+                        'normal' => $data['template']['normal'] ?? ($ia['template']['normal'] ?? null),
+                        'abnormal' => $data['template']['abnormal'] ?? ($ia['template']['abnormal'] ?? null),
+                    ];
+                }
+                $compSrv->input_attributes = $ia;
+                $compSrv->save();
+                $savedIA = $ia;
+            }
+
+            $patient = $orderItem->order?->patient;
+            $ageInDays = $this->rangeResolver->resolveAgeInDaysForPatient($patient);
+            $sex = $this->rangeResolver->normalizeSex($patient ? (string) $patient->sex : 'both');
+            $bracket = $this->rangeResolver->resolveBracketForAge($ageInDays);
+
+            $range = LabReferenceRange::where('parameter_id', $param->id)
+                ->where('sex', $sex)
+                ->where('age_from_days', '<=', $ageInDays)
+                ->where('age_to_days', '>=', $ageInDays)
+                ->orderByRaw('(age_to_days - age_from_days) ASC')
+                ->first();
+
+            if (! $range && $sex !== 'both') {
+                $range = LabReferenceRange::where('parameter_id', $param->id)
+                    ->where('sex', 'both')
+                    ->where('age_from_days', '<=', $ageInDays)
+                    ->where('age_to_days', '>=', $ageInDays)
+                    ->orderByRaw('(age_to_days - age_from_days) ASC')
+                    ->first();
+            }
+
+            if (! $range) {
+                $range = new LabReferenceRange([
+                    'parameter_id' => $param->id,
+                    'sex' => $sex,
+                    'age_from_days' => $bracket['from'],
+                    'age_to_days' => $bracket['to'],
+                ]);
+            }
+
+            $range->low = $low;
+            $range->high = $high;
+            $range->critical_low = $critLow;
+            $range->critical_high = $critHigh;
+            $range->text_range = $textRangeVal;
+            $range->save();
+
+            // Sync existing result value snapshot on this order item if already saved
+            $updatedFlag = null;
+            $existingResult = LabResultValue::where('order_item_id', $orderItem->id)
+                ->where('parameter_id', $param->id)
+                ->first();
+
+            if ($existingResult) {
+                $updatedFlag = $this->flagCalculator->calculate(
+                    $existingResult->value_numeric !== null ? (float) $existingResult->value_numeric : null,
+                    $low,
+                    $high,
+                    $critLow,
+                    $critHigh,
+                    $existingResult->value_text,
+                    $param->options_state
+                );
+
+                $existingResult->unit = $param->unit;
+                $existingResult->ref_low = $low;
+                $existingResult->ref_high = $high;
+                $existingResult->ref_text = $textRangeVal;
+                $existingResult->flag = $updatedFlag;
+                $existingResult->save();
+            }
+
+            LabOrderEvent::create([
+                'order_id' => $orderItem->lab_order_id ?? $orderItem->order?->id,
+                'order_item_id' => $orderItem->id,
+                'from_state' => $orderItem->status->value,
+                'to_state' => $orderItem->status->value,
+                'user_id' => $user->id,
+                'meta' => [
+                    'action' => 'parameter_meta_updated',
+                    'parameter_id' => $param->id,
+                    'parameter_name' => $param->name,
+                    'input_type' => $param->input_type,
+                    'options' => $param->options,
+                    'options_state' => $param->options_state,
+                    'old_unit' => $oldUnit,
+                    'new_unit' => $param->unit,
+                    'low' => $low,
+                    'high' => $high,
+                    'critical_low' => $critLow,
+                    'critical_high' => $critHigh,
+                    'text_range' => $textRangeVal,
+                ],
+            ]);
+
+            return [
+                'input_type' => $param->input_type,
+                'input_element' => $savedIA['input_element'] ?? 'input',
+                'unit' => $param->unit ?? '',
+                'formula' => $param->formula ?? '',
+                'options' => $param->options ?? [],
+                'options_state' => $param->options_state ?? [],
+                'input_min_range' => $savedIA['input_min_range'] ?? '',
+                'input_max_range' => $savedIA['input_max_range'] ?? '',
+                'default_value' => $savedIA['default_value'] ?? '',
+                'default_select_value' => $savedIA['default_select_value'] ?? '',
+                'biological_reference_type' => $savedIA['biological_reference_type'] ?? 'within_range',
+                'template' => $savedIA['template'] ?? ['normal' => '', 'abnormal' => ''],
+                'range' => [
+                    'low' => $low,
+                    'high' => $high,
+                    'critical_low' => $critLow,
+                    'critical_high' => $critHigh,
+                    'text_range' => $textRangeVal,
+                ],
+                'flag' => $updatedFlag,
+            ];
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Parameter configuration updated and synced with Master.',
+            'input_type' => $payload['input_type'],
+            'input_element' => $payload['input_element'],
+            'unit' => $payload['unit'],
+            'formula' => $payload['formula'],
+            'options' => $payload['options'],
+            'options_state' => $payload['options_state'],
+            'input_min_range' => $payload['input_min_range'],
+            'input_max_range' => $payload['input_max_range'],
+            'default_value' => $payload['default_value'],
+            'default_select_value' => $payload['default_select_value'],
+            'biological_reference_type' => $payload['biological_reference_type'],
+            'template' => $payload['template'],
+            'range' => $payload['range'],
+            'flag' => $payload['flag'],
+        ]);
+    }
+
+    /**
+     * Admin-only: Remove a component test from a group panel (without deleting the test or parameters).
+     */
+    public function removeParameter(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || ! $user->isAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Only administrators can remove tests from a group.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'order_item_id' => ['required', 'integer', 'exists:lab_order_items,id'],
+            'parameter_id' => ['required', 'integer', 'exists:lab_parameters,id'],
+        ]);
+
+        $orderItem = LabOrderItem::with('service')->findOrFail($data['order_item_id']);
+        $param = LabParameter::with('service')->findOrFail($data['parameter_id']);
+        $groupService = $orderItem->service;
+
+        if (! $groupService || (! $groupService->is_group && ! $groupService->is_subgroup && $groupService->flag !== 'lab_package')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only tests inside a group panel can be removed from the group.',
+            ], 422);
+        }
+
+        // Collect the group ID and any nested active subgroup IDs
+        $groupIds = [$groupService->id];
+        $queue = [$groupService->id];
+        $visited = [$groupService->id];
+
+        while (! empty($queue)) {
+            $currentGroupId = array_shift($queue);
+            $children = InvestigationGroupTestIndex::with('test')
+                ->where('group_id', $currentGroupId)
+                ->where('is_active', 1)
+                ->get();
+
+            foreach ($children as $child) {
+                $childTest = $child->test;
+                if ($childTest && ($childTest->is_group || $childTest->is_subgroup || $childTest->flag === 'lab_package')) {
+                    if (! in_array($childTest->id, $visited, true)) {
+                        $visited[] = $childTest->id;
+                        $groupIds[] = $childTest->id;
+                        $queue[] = $childTest->id;
+                    }
+                }
+            }
+        }
+
+        $componentServiceId = (int) $param->service_id;
+        $componentName = $param->service?->service ?: $param->name;
+        $groupName = $groupService->service ?: ('Group #'.$groupService->id);
+
+        $mappings = InvestigationGroupTestIndex::whereIn('group_id', $groupIds)
+            ->where('test_id', $componentServiceId)
+            ->where('is_active', 1)
+            ->get();
+
+        if ($mappings->isEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => "'{$componentName}' is not an active test in '{$groupName}'.",
+            ], 422);
+        }
+
+        DB::transaction(function () use ($orderItem, $mappings, $componentServiceId, $componentName, $groupService, $groupName, $user) {
+            InvestigationGroupTestIndex::whereIn('id', $mappings->pluck('id'))
+                ->update(['is_active' => 0]);
+
+            $componentParamIds = LabParameter::where('service_id', $componentServiceId)->pluck('id');
+            if ($componentParamIds->isNotEmpty()) {
+                LabResultValue::where('order_item_id', $orderItem->id)
+                    ->whereIn('parameter_id', $componentParamIds)
+                    ->delete();
+            }
+
+            LabOrderEvent::create([
+                'order_id' => $orderItem->lab_order_id ?? $orderItem->order?->id,
+                'order_item_id' => $orderItem->id,
+                'from_state' => $orderItem->status->value,
+                'to_state' => $orderItem->status->value,
+                'user_id' => $user->id,
+                'meta' => [
+                    'action' => 'group_component_removed',
+                    'group_service_id' => $groupService->id,
+                    'group_name' => $groupName,
+                    'component_service_id' => $componentServiceId,
+                    'component_name' => $componentName,
+                ],
+            ]);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => "Removed '{$componentName}' from '{$groupName}'.",
+            'removed_service_id' => $componentServiceId,
         ]);
     }
 }

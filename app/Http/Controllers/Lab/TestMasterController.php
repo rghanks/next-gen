@@ -9,6 +9,8 @@ use App\Domain\Lab\Actions\SaveTestParametersAndRanges;
 use App\Domain\Lab\Actions\SaveTestPricing;
 use App\Domain\Lab\Models\LabParameter;
 use App\Domain\Lab\Models\LabPriceList;
+use App\Domain\Lab\Models\LabPriceListItem;
+use App\Domain\Lab\Models\LabReferenceRange;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Lab\CreateTestRequest;
 use App\Http\Requests\Lab\UpdateTestRequest;
@@ -18,6 +20,7 @@ use App\Models\Legacy\InvestigationGroupTestIndex;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class TestMasterController extends Controller
@@ -28,19 +31,27 @@ class TestMasterController extends Controller
         protected SaveTestPricing $savePricingAction
     ) {}
 
+    protected function ensureAdmin(Request $request): void
+    {
+        $user = $request->user();
+        abort_unless($user && $user->isAdmin(), 403, 'Only administrators can manage Lab Masters.');
+    }
+
     /**
      * Display list of lab tests, profiles, and packages.
      */
     public function index(Request $request): View
     {
+        $this->ensureAdmin($request);
+
         $tab = (string) $request->input('tab', 'all');
         $search = trim((string) $request->input('q', ''));
         $department = trim((string) $request->input('department', ''));
 
         $query = HospitalService::query()
             ->whereIn('flag', ['test', 'lab_package'])
-            ->with(['charges', 'groupTests'])
-            ->withCount('groupTests')
+            ->with(['charges', 'groupTests', 'labParameters.referenceRanges'])
+            ->withCount(['groupTests', 'labParameters'])
             ->latest('id');
 
         if ($tab === 'single') {
@@ -51,6 +62,11 @@ class TestMasterController extends Controller
             $query->where('active', 1);
         } elseif ($tab === 'inactive') {
             $query->where('active', 0);
+        } elseif ($tab === 'missing_range') {
+            $query->where('is_group', 0)
+                ->whereDoesntHave('labParameters.referenceRanges');
+        } elseif ($tab === 'outsource') {
+            $query->where('group_attributes', 'like', '%"is_outsource":true%');
         }
 
         if ($search !== '') {
@@ -91,6 +107,8 @@ class TestMasterController extends Controller
             'group' => HospitalService::whereIn('flag', ['test', 'lab_package'])->where('is_group', 1)->count(),
             'active' => HospitalService::whereIn('flag', ['test', 'lab_package'])->where('active', 1)->count(),
             'inactive' => HospitalService::whereIn('flag', ['test', 'lab_package'])->where('active', 0)->count(),
+            'missing_range' => HospitalService::whereIn('flag', ['test', 'lab_package'])->where('is_group', 0)->whereDoesntHave('labParameters.referenceRanges')->count(),
+            'outsource' => HospitalService::whereIn('flag', ['test', 'lab_package'])->where('group_attributes', 'like', '%"is_outsource":true%')->count(),
         ];
 
         return view('lab.masters.tests.index', [
@@ -106,8 +124,10 @@ class TestMasterController extends Controller
     /**
      * Show form to create new test or group panel.
      */
-    public function create(): View
+    public function create(Request $request): View
     {
+        $this->ensureAdmin($request);
+
         $allTests = HospitalService::where('flag', 'test')
             ->where('is_group', 0)
             ->where('active', 1)
@@ -124,6 +144,8 @@ class TestMasterController extends Controller
      */
     public function store(CreateTestRequest $request): JsonResponse|RedirectResponse
     {
+        $this->ensureAdmin($request);
+
         $service = $this->createOrUpdateTest->execute($request->validated());
 
         if ($request->wantsJson()) {
@@ -142,8 +164,10 @@ class TestMasterController extends Controller
     /**
      * Show the detailed editor for a test.
      */
-    public function edit(HospitalService $test): View
+    public function edit(Request $request, HospitalService $test): View
     {
+        $this->ensureAdmin($request);
+
         $parameters = LabParameter::with('referenceRanges')
             ->where('service_id', $test->id)
             ->orderBy('sort_order')
@@ -154,6 +178,7 @@ class TestMasterController extends Controller
         if ($test->is_group) {
             $groupComponents = InvestigationGroupTestIndex::leftJoin('hospital_services', 'hospital_services.id', '=', 'table_investigation_group_test_index.test_id')
                 ->where('table_investigation_group_test_index.group_id', $test->id)
+                ->where('table_investigation_group_test_index.is_active', 1)
                 ->orderBy('table_investigation_group_test_index.sequence_no')
                 ->select('hospital_services.*', 'table_investigation_group_test_index.sequence_no')
                 ->get();
@@ -174,6 +199,7 @@ class TestMasterController extends Controller
 
         $firstCharge = HospitalServiceCharge::where('service', $test->id)->first();
         $baseCharge = $firstCharge ? (float) $firstCharge->charges : 0.0;
+        $testUnits = DB::table('inv_test_units')->orderBy('unit_name')->get(['id', 'unit_name']);
 
         return view('lab.masters.tests.edit', [
             'test' => $test,
@@ -183,6 +209,7 @@ class TestMasterController extends Controller
             'allAvailableTests' => $allAvailableTests,
             'priceLists' => $priceLists,
             'baseCharge' => $baseCharge,
+            'testUnits' => $testUnits,
         ]);
     }
 
@@ -191,6 +218,8 @@ class TestMasterController extends Controller
      */
     public function update(UpdateTestRequest $request, HospitalService $test): JsonResponse|RedirectResponse
     {
+        $this->ensureAdmin($request);
+
         $service = $this->createOrUpdateTest->execute($request->validated(), $test);
 
         if ($request->wantsJson()) {
@@ -207,8 +236,10 @@ class TestMasterController extends Controller
     /**
      * Toggle active/inactive status.
      */
-    public function toggleStatus(HospitalService $test): JsonResponse
+    public function toggleStatus(Request $request, HospitalService $test): JsonResponse
     {
+        $this->ensureAdmin($request);
+
         $test->active = $test->active ? 0 : 1;
         $test->save();
 
@@ -224,7 +255,11 @@ class TestMasterController extends Controller
      */
     public function saveParameters(Request $request, HospitalService $test): JsonResponse
     {
+        $this->ensureAdmin($request);
+
         $validated = $request->validate([
+            'parameter_id' => ['nullable', 'integer', 'exists:lab_parameters,id'],
+            'sort_order' => ['nullable', 'integer', 'min:1'],
             'name' => ['required', 'string', 'max:255'],
             'short_code' => ['required', 'string', 'max:50'],
             'unit' => ['nullable', 'string', 'max:50'],
@@ -232,9 +267,19 @@ class TestMasterController extends Controller
             'loinc_code' => ['nullable', 'string', 'max:50'],
             'input_type' => ['required', 'string', 'in:numeric,text,options,formula'],
             'decimal_places' => ['nullable', 'integer', 'min:0', 'max:4'],
+            'input_element' => ['nullable', 'string', 'in:input,select,textarea,formula'],
+            'input_min_range' => ['nullable', 'numeric'],
+            'input_max_range' => ['nullable', 'numeric'],
+            'default_value' => ['nullable', 'string', 'max:255'],
+            'default_select_value' => ['nullable', 'string', 'max:255'],
+            'biological_reference_type' => ['nullable', 'string', 'in:within_range,no_lower_limit,no_upper_limit'],
+            'template' => ['nullable', 'array'],
+            'template.normal' => ['nullable', 'string'],
+            'template.abnormal' => ['nullable', 'string'],
             'formula' => ['nullable', 'string', 'max:500'],
-            'options' => ['nullable', 'array'],
-            'text_range' => ['nullable', 'string', 'max:255'],
+            'options' => ['nullable'],
+            'options_state' => ['nullable', 'array'],
+            'text_range' => ['nullable', 'string', 'max:500'],
             'ranges' => ['nullable', 'array'],
             'ranges.*.sex' => ['required', 'string', 'in:male,female,both'],
             'ranges.*.group_name' => ['required', 'string'],
@@ -244,8 +289,12 @@ class TestMasterController extends Controller
             'ranges.*.high' => ['nullable', 'numeric'],
             'ranges.*.critical_low' => ['nullable', 'numeric'],
             'ranges.*.critical_high' => ['nullable', 'numeric'],
-            'ranges.*.text_range' => ['nullable', 'string'],
+            'ranges.*.text_range' => ['nullable', 'string', 'max:500'],
         ]);
+
+        if (isset($validated['options']) && is_string($validated['options'])) {
+            $validated['options'] = array_values(array_filter(array_map('trim', preg_split('/[\r\n,]+/', $validated['options']) ?: [])));
+        }
 
         $this->saveParametersAndRanges->execute($test, $validated);
 
@@ -256,10 +305,182 @@ class TestMasterController extends Controller
     }
 
     /**
+     * Reorder parameters for a test.
+     */
+    public function reorderParameters(Request $request, HospitalService $test): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $data = $request->validate([
+            'parameter_ids' => ['required', 'array', 'min:1'],
+            'parameter_ids.*' => ['integer', 'exists:lab_parameters,id'],
+        ]);
+
+        DB::transaction(function () use ($test, $data) {
+            $seq = 1;
+            foreach ($data['parameter_ids'] as $pid) {
+                LabParameter::where('service_id', $test->id)
+                    ->where('id', (int) $pid)
+                    ->update(['sort_order' => $seq++]);
+            }
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Parameter order updated.',
+        ]);
+    }
+
+    /**
+     * Soft-delete a parameter from a test master (preserves historical patient results).
+     */
+    public function deleteParameter(Request $request, HospitalService $test, LabParameter $parameter): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        if ((int) $parameter->service_id !== (int) $test->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Parameter does not belong to this test.',
+            ], 422);
+        }
+
+        $name = $parameter->name;
+        $parameter->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => "Parameter '{$name}' removed safely.",
+        ]);
+    }
+
+    /**
+     * Quick-create a unit in inv_test_units.
+     */
+    public function storeUnit(Request $request): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $data = $request->validate([
+            'unit_name' => ['required', 'string', 'max:50'],
+        ]);
+
+        $unitName = trim($data['unit_name']);
+        $existing = DB::table('inv_test_units')
+            ->whereRaw('LOWER(unit_name) = ?', [strtolower($unitName)])
+            ->first();
+
+        if ($existing) {
+            return response()->json([
+                'success' => true,
+                'message' => "Unit '{$existing->unit_name}' already exists.",
+                'unit' => $existing,
+            ]);
+        }
+
+        $id = DB::table('inv_test_units')->insertGetId([
+            'unit_name' => $unitName,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Unit '{$unitName}' added.",
+            'unit' => ['id' => $id, 'unit_name' => $unitName],
+        ]);
+    }
+
+    /**
+     * Clone/duplicate an existing test or group panel.
+     */
+    public function cloneTest(Request $request, HospitalService $test): RedirectResponse|JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $cloned = DB::transaction(function () use ($test) {
+            $baseName = $test->service.' (Copy)';
+            $candidateName = $baseName;
+            $suffix = 2;
+            while (HospitalService::where('service', $candidateName)->exists()) {
+                $candidateName = $test->service.' (Copy '.$suffix++.')';
+            }
+
+            $newService = $test->replicate();
+            $newService->service = $candidateName;
+            $newService->short_code = $test->short_code ? substr($test->short_code, 0, 42).'_CPY' : null;
+            $newService->display_full_name = $candidateName;
+            $newService->active = 1;
+            $newService->save();
+
+            // Copy charges
+            foreach ($test->charges as $charge) {
+                $newCharge = $charge->replicate();
+                $newCharge->service = $newService->id;
+                $newCharge->save();
+            }
+
+            // Copy price list items
+            $priceItems = LabPriceListItem::where('service_id', $test->id)->get();
+            foreach ($priceItems as $pi) {
+                LabPriceListItem::create([
+                    'price_list_id' => $pi->price_list_id,
+                    'service_id' => $newService->id,
+                    'charge' => $pi->charge,
+                ]);
+            }
+
+            if ($test->is_group) {
+                $components = InvestigationGroupTestIndex::where('group_id', $test->id)
+                    ->where('is_active', 1)
+                    ->orderBy('sequence_no')
+                    ->get();
+                foreach ($components as $comp) {
+                    InvestigationGroupTestIndex::create([
+                        'group_id' => $newService->id,
+                        'test_id' => $comp->test_id,
+                        'sequence_no' => $comp->sequence_no,
+                        'is_active' => 1,
+                    ]);
+                }
+            } else {
+                $params = LabParameter::with('referenceRanges')
+                    ->where('service_id', $test->id)
+                    ->orderBy('sort_order')
+                    ->get();
+                foreach ($params as $p) {
+                    $newParam = $p->replicate();
+                    $newParam->service_id = $newService->id;
+                    $newParam->save();
+
+                    foreach ($p->referenceRanges as $r) {
+                        $newRange = $r->replicate();
+                        $newRange->parameter_id = $newParam->id;
+                        $newRange->save();
+                    }
+                }
+            }
+
+            return $newService;
+        });
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => "Cloned test as '{$cloned->service}'.",
+                'redirect_url' => route('lab.masters.tests.edit', $cloned->id),
+            ]);
+        }
+
+        return redirect()->route('lab.masters.tests.edit', $cloned->id)
+            ->with('status', "Cloned test as '{$cloned->service}'.");
+    }
+
+    /**
      * Save pricing across payer categories.
      */
     public function savePricing(Request $request, HospitalService $test): JsonResponse
     {
+        $this->ensureAdmin($request);
+
         $validated = $request->validate([
             'pricing' => ['required', 'array'],
             'pricing.*' => ['required', 'numeric', 'min:0'],
@@ -268,7 +489,9 @@ class TestMasterController extends Controller
 
         /** @var array<string, float|int|numeric-string> $pricingMap */
         $pricingMap = $validated['pricing'];
-        $cost = (float) ($validated['cost'] ?? 0.0);
+        $cost = array_key_exists('cost', $validated) && $validated['cost'] !== null
+            ? (float) $validated['cost']
+            : null;
 
         $this->savePricingAction->execute($test, $pricingMap, $cost);
 
@@ -283,6 +506,8 @@ class TestMasterController extends Controller
      */
     public function updateChargeInline(Request $request, HospitalService $test): JsonResponse
     {
+        $this->ensureAdmin($request);
+
         $validated = $request->validate([
             'charge' => ['required', 'numeric', 'min:0'],
         ]);

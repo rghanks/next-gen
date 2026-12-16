@@ -61,6 +61,8 @@ Route::prefix('lab')->name('lab.')->group(function () {
         Route::get('results/{order}/entry', [ResultController::class, 'entry'])->name('results.entry');
         Route::post('results/save', [ResultController::class, 'save'])->name('results.save');
         Route::post('results/toggle-print', [ResultController::class, 'togglePrint'])->name('results.toggle-print');
+        Route::post('results/parameter/update', [ResultController::class, 'updateParameterMeta'])->name('results.parameter.update');
+        Route::post('results/parameter/remove', [ResultController::class, 'removeParameter'])->name('results.parameter.remove');
         Route::post('results/acknowledge-critical', [ResultController::class, 'acknowledgeCritical'])->name('results.ack-critical');
         Route::post('results/outsource-upload', [ResultController::class, 'outsourceUpload'])->name('results.outsource-upload');
 
@@ -89,7 +91,11 @@ Route::prefix('lab')->name('lab.')->group(function () {
             Route::get('tests/{test}/edit', [TestMasterController::class, 'edit'])->name('tests.edit');
             Route::post('tests/{test}/update', [TestMasterController::class, 'update'])->name('tests.update');
             Route::post('tests/{test}/toggle', [TestMasterController::class, 'toggleStatus'])->name('tests.toggle');
+            Route::post('tests/{test}/clone', [TestMasterController::class, 'cloneTest'])->name('tests.clone');
             Route::post('tests/{test}/parameters', [TestMasterController::class, 'saveParameters'])->name('tests.parameters');
+            Route::post('tests/{test}/parameters/reorder', [TestMasterController::class, 'reorderParameters'])->name('tests.parameters.reorder');
+            Route::delete('tests/{test}/parameters/{parameter}', [TestMasterController::class, 'deleteParameter'])->name('tests.parameters.destroy');
+            Route::post('units', [TestMasterController::class, 'storeUnit'])->name('units.store');
             Route::post('tests/{test}/pricing', [TestMasterController::class, 'savePricing'])->name('tests.pricing');
             Route::post('tests/{test}/charge', [TestMasterController::class, 'updateChargeInline'])->name('tests.charge');
         });

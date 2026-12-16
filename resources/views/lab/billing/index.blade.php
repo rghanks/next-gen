@@ -176,8 +176,8 @@
                                 </select>
                             </div>
                             <div class="col-md-3 col-6">
-                                <label class="form-label mb-0 fw-semibold" style="font-size: 11px;">Mobile Number <span class="text-danger">*</span></label>
-                                <input type="tel" id="reg_phone" class="form-control form-control-sm" placeholder="10-digit Mobile" maxlength="10" required>
+                                <label class="form-label mb-0 fw-semibold" style="font-size: 11px;">Mobile Number</label>
+                                <input type="tel" id="reg_phone" class="form-control form-control-sm" placeholder="10-digit Mobile (Optional)" maxlength="10">
                             </div>
                             <div class="col-md-2 col-6">
                                 <label class="form-label mb-0 fw-semibold" style="font-size: 11px;">City / Area</label>

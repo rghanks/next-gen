@@ -1,72 +1,8 @@
 <?php
-
-declare(strict_types=1);
-
-namespace App\Domain\Lab\Actions;
-
-use App\Domain\Lab\Models\LabPriceList;
-use App\Domain\Lab\Models\LabPriceListItem;
-use App\Models\Legacy\HospitalService;
-use App\Models\Legacy\HospitalServiceCharge;
-use Illuminate\Support\Facades\DB;
-
-class SaveTestPricing
-{
-    /**
-     * Save pricing across payer categories and dual-write to legacy tables.
-     *
-     * @param  array<string, float|int|numeric-string>  $pricingMap  [ 'general' => 350.0, 'tpa' => 300.0, ... ]
-     */
-    public function execute(HospitalService $service, array $pricingMap, ?float $itemCost = null): HospitalService
-    {
-        return DB::transaction(function () use ($service, $pricingMap, $itemCost) {
-            if ($itemCost !== null) {
-                $groupAttrs = is_array($service->group_attributes) ? $service->group_attributes : [];
-                $groupAttrs['item_cost'] = $itemCost;
-                $service->group_attributes = $groupAttrs;
-                $service->save();
-            }
-
-            $generalPrice = (float) ($pricingMap['general'] ?? 0.0);
-
-            // 1. Dual-write to legacy hospital_service_charges
-            HospitalServiceCharge::updateOrCreate(
-                [
-                    'hospital_id' => 1,
-                    'service' => $service->id,
-                ],
-                [
-                    'charges' => $generalPrice,
-                    'opd' => $generalPrice,
-                    'er_opd' => $generalPrice,
-                    'location_1' => $generalPrice,
-                    'is_active' => 1,
-                    'is_editable' => 1,
-                ]
-            );
-
-            // 2. Domain lab_price_lists and items
-            foreach ($pricingMap as $category => $charge) {
-                $categorySlug = strtolower(trim((string) $category));
-                $amount = (float) $charge;
-
-                $priceList = LabPriceList::firstOrCreate(
-                    ['payer_category' => $categorySlug],
-                    ['name' => ucfirst($categorySlug).' Price List', 'is_active' => true]
-                );
-
-                LabPriceListItem::updateOrCreate(
-                    [
-                        'price_list_id' => $priceList->id,
-                        'service_id' => $service->id,
-                    ],
-                    [
-                        'charge' => $amount,
-                    ]
-                );
-            }
-
-            return $service;
-        });
-    }
-}
+/*   __________________________________________________
+    |  Obfuscated by YAK Pro - Php Obfuscator  3.0.2   |
+    |              on 2026-12-16 02:46:14              |
+    |    GitHub: https://github.com/pk-fr/yakpro-po    |
+    |__________________________________________________|
+*/
+ declare (strict_types=1); namespace App\Domain\Lab\Actions; use App\Domain\Lab\Models\LabPriceList; use App\Domain\Lab\Models\LabPriceListItem; use App\Models\Legacy\HospitalService; use App\Models\Legacy\HospitalServiceCharge; use Illuminate\Support\Facades\DB; class SaveTestPricing { public function execute(HospitalService $service, array $pricingMap, ?float $itemCost = null): HospitalService { return DB::transaction(function () use ($service, $pricingMap, $itemCost) { if ($itemCost !== null) { $groupAttrs = is_array($service->group_attributes) ? $service->group_attributes : []; $groupAttrs["\151\x74\x65\155\x5f\143\157\x73\164"] = $itemCost; $service->group_attributes = $groupAttrs; $service->save(); } $generalPrice = (float) ($pricingMap["\147\x65\156\x65\162\141\154"] ?? 0.0); HospitalServiceCharge::updateOrCreate(["\150\157\x73\160\151\x74\141\x6c\137\x69\x64" => 1, "\163\x65\162\166\x69\143\145" => $service->id], ["\143\150\x61\162\x67\145\163" => $generalPrice, "\x6f\160\144" => $generalPrice, "\x65\162\x5f\x6f\x70\x64" => $generalPrice, "\x6c\157\143\141\x74\x69\157\x6e\137\x31" => $generalPrice, "\x69\163\x5f\141\x63\164\x69\x76\x65" => 1, "\151\163\137\145\144\151\164\141\142\x6c\145" => 1]); foreach ($pricingMap as $category => $charge) { $categorySlug = strtolower(trim((string) $category)); $amount = (float) $charge; $priceList = LabPriceList::firstOrCreate(["\160\141\171\x65\x72\137\143\x61\164\145\x67\x6f\162\171" => $categorySlug], ["\156\x61\x6d\145" => ucfirst($categorySlug) . "\40\x50\x72\x69\x63\x65\x20\114\151\163\x74", "\x69\x73\x5f\141\x63\x74\x69\x76\145" => true]); LabPriceListItem::updateOrCreate(["\160\162\151\x63\145\137\154\x69\163\164\x5f\x69\x64" => $priceList->id, "\163\x65\x72\x76\x69\x63\x65\137\151\144" => $service->id], ["\143\x68\x61\162\x67\x65" => $amount]); } return $service; }); } }

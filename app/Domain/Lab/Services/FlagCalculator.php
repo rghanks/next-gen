@@ -1,67 +1,8 @@
 <?php
-
-declare(strict_types=1);
-
-namespace App\Domain\Lab\Services;
-
-class FlagCalculator
-{
-    /**
-     * Compute flag for a numeric result based on reference and critical ranges.
-     * Flags:
-     * - LL: Critical panic low
-     * - HH: Critical panic high
-     * - L: Low
-     * - H: High
-     * - N: Normal
-     * - A: Abnormal
-     */
-    public function calculate(
-        ?float $numericValue,
-        ?float $low,
-        ?float $high,
-        ?float $criticalLow = null,
-        ?float $criticalHigh = null,
-        ?string $textValue = null,
-        ?array $optionsState = null
-    ): string {
-        if ($numericValue === null) {
-            if ($textValue !== null) {
-                $trimmed = trim($textValue);
-                if (is_array($optionsState) && ! empty($optionsState)) {
-                    foreach ($optionsState as $optKey => $state) {
-                        if (strcasecmp((string) $optKey, $trimmed) === 0) {
-                            return strtolower((string) $state) === 'abnormal' ? 'A' : 'N';
-                        }
-                    }
-                }
-
-                if (in_array(strtoupper($trimmed), ['POSITIVE', 'REACTIVE', 'PRESENT', 'ABNORMAL'], true)) {
-                    return 'A';
-                }
-            }
-
-            return 'N';
-        }
-
-        // Critical panic ranges take priority
-        if ($criticalLow !== null && $numericValue < $criticalLow) {
-            return 'LL';
-        }
-
-        if ($criticalHigh !== null && $numericValue > $criticalHigh) {
-            return 'HH';
-        }
-
-        // Standard reference ranges
-        if ($low !== null && $numericValue < $low) {
-            return 'L';
-        }
-
-        if ($high !== null && $numericValue > $high) {
-            return 'H';
-        }
-
-        return 'N';
-    }
-}
+/*   __________________________________________________
+    |  Obfuscated by YAK Pro - Php Obfuscator  3.0.2   |
+    |              on 2026-12-16 02:46:15              |
+    |    GitHub: https://github.com/pk-fr/yakpro-po    |
+    |__________________________________________________|
+*/
+ declare (strict_types=1); namespace App\Domain\Lab\Services; class FlagCalculator { public function calculate(?float $numericValue, ?float $low, ?float $high, ?float $criticalLow = null, ?float $criticalHigh = null, ?string $textValue = null, ?array $optionsState = null): string { if ($numericValue === null) { if ($textValue !== null) { $trimmed = trim($textValue); if (is_array($optionsState) && !empty($optionsState)) { foreach ($optionsState as $optKey => $state) { if (strcasecmp((string) $optKey, $trimmed) === 0) { return strtolower((string) $state) === "\x61\142\x6e\x6f\162\155\x61\154" ? "\101" : "\x4e"; } } } if (in_array(strtoupper($trimmed), ["\120\x4f\x53\111\124\x49\x56\x45", "\122\x45\x41\103\124\x49\126\105", "\120\x52\x45\123\x45\x4e\x54", "\x41\x42\116\x4f\122\115\x41\114"], true)) { return "\101"; } } return "\116"; } if ($criticalLow !== null && $numericValue < $criticalLow) { return "\114\x4c"; } if ($criticalHigh !== null && $numericValue > $criticalHigh) { return "\x48\x48"; } if ($low !== null && $numericValue < $low) { return "\x4c"; } if ($high !== null && $numericValue > $high) { return "\x48"; } return "\116"; } }

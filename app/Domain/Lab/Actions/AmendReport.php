@@ -1,78 +1,8 @@
 <?php
-
-declare(strict_types=1);
-
-namespace App\Domain\Lab\Actions;
-
-use App\Domain\Lab\Models\LabOrder;
-use App\Domain\Lab\Models\LabOrderEvent;
-use App\Domain\Lab\Models\LabReport;
-use App\Domain\Lab\Services\ReportRenderer;
-use App\Domain\Lab\States\LabState;
-use Carbon\Carbon;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
-
-class AmendReport
-{
-    public function __construct(
-        protected ReportRenderer $reportRenderer
-    ) {}
-
-    /**
-     * Create an amended version (N+1) of a released report with mandatory reason.
-     */
-    public function execute(int $orderId, int $amendedBy, string $reason): LabReport
-    {
-        return DB::transaction(function () use ($orderId, $amendedBy, $reason) {
-            $reason = trim($reason);
-            if (strlen($reason) < 5) {
-                throw ValidationException::withMessages([
-                    'amend_reason' => ['A detailed clinical/technical reason is mandatory for report amendments.'],
-                ]);
-            }
-
-            $order = LabOrder::with(['reports', 'items.service', 'patient'])->lockForUpdate()->findOrFail($orderId);
-
-            if ($order->status !== LabState::RELEASED) {
-                throw ValidationException::withMessages([
-                    'order' => ['Only released reports can be amended.'],
-                ]);
-            }
-
-            /** @var LabReport $latestReport */
-            $latestReport = $order->reports()->orderByDesc('version')->firstOrFail();
-            $newVersion = $latestReport->version + 1;
-
-            $amendedReport = LabReport::create([
-                'lab_order_id' => $order->id,
-                'version' => $newVersion,
-                'template' => $latestReport->template,
-                'verified_by' => $amendedBy,
-                'released_at' => Carbon::now(),
-                'amended_from_id' => $latestReport->id,
-                'amend_reason' => $reason,
-            ]);
-
-            // Render amended PDF and store with SHA-256
-            $this->reportRenderer->renderAndStorePdf($order, $amendedReport);
-
-            // Audit log
-            LabOrderEvent::create([
-                'order_id' => $order->id,
-                'from_state' => LabState::RELEASED->value,
-                'to_state' => LabState::RELEASED->value,
-                'user_id' => $amendedBy,
-                'meta' => [
-                    'action' => 'amended_report',
-                    'previous_version' => $latestReport->version,
-                    'new_version' => $newVersion,
-                    'amend_reason' => $reason,
-                    'new_pdf_sha256' => $amendedReport->pdf_sha256,
-                ],
-            ]);
-
-            return $amendedReport;
-        });
-    }
-}
+/*   __________________________________________________
+    |  Obfuscated by YAK Pro - Php Obfuscator  3.0.2   |
+    |              on 2026-12-16 02:46:15              |
+    |    GitHub: https://github.com/pk-fr/yakpro-po    |
+    |__________________________________________________|
+*/
+ declare (strict_types=1); namespace App\Domain\Lab\Actions; use App\Domain\Lab\Models\LabOrder; use App\Domain\Lab\Models\LabOrderEvent; use App\Domain\Lab\Models\LabReport; use App\Domain\Lab\Services\ReportRenderer; use App\Domain\Lab\States\LabState; use Carbon\Carbon; use Illuminate\Support\Facades\DB; use Illuminate\Validation\ValidationException; class AmendReport { public function __construct(protected ReportRenderer $reportRenderer) { } public function execute(int $orderId, int $amendedBy, string $reason): LabReport { return DB::transaction(function () use ($orderId, $amendedBy, $reason) { $reason = trim($reason); if (strlen($reason) < 5) { throw ValidationException::withMessages(["\x61\155\x65\156\x64\x5f\162\145\x61\x73\x6f\x6e" => ["\x41\40\x64\145\164\141\x69\154\x65\144\x20\x63\x6c\151\x6e\151\x63\x61\x6c\x2f\x74\145\x63\150\x6e\x69\x63\141\x6c\x20\162\x65\x61\x73\157\156\x20\151\163\x20\x6d\x61\x6e\x64\x61\164\157\x72\171\x20\146\x6f\x72\40\162\x65\x70\x6f\x72\x74\x20\x61\x6d\145\x6e\144\155\145\156\x74\x73\x2e"]]); } $order = LabOrder::with(["\x72\x65\x70\x6f\x72\164\x73", "\x69\x74\145\x6d\163\56\x73\145\x72\x76\x69\x63\145", "\x70\141\164\x69\145\156\164"])->lockForUpdate()->findOrFail($orderId); if ($order->status !== LabState::RELEASED) { throw ValidationException::withMessages(["\157\x72\144\145\162" => ["\x4f\156\x6c\171\40\162\145\154\145\x61\163\x65\144\40\x72\x65\160\157\x72\x74\163\40\143\x61\156\x20\142\x65\40\141\x6d\145\156\x64\145\x64\56"]]); } $latestReport = $order->reports()->orderByDesc("\x76\145\x72\x73\151\x6f\156")->firstOrFail(); $newVersion = $latestReport->version + 1; $amendedReport = LabReport::create(["\x6c\141\142\x5f\157\x72\x64\145\162\137\x69\144" => $order->id, "\x76\145\x72\163\151\157\156" => $newVersion, "\164\145\x6d\x70\154\x61\x74\145" => $latestReport->template, "\x76\x65\162\x69\146\151\x65\x64\x5f\142\171" => $amendedBy, "\x72\145\x6c\x65\x61\x73\x65\x64\137\141\x74" => Carbon::now(), "\x61\155\x65\156\144\145\144\137\x66\x72\x6f\155\x5f\x69\144" => $latestReport->id, "\141\x6d\x65\x6e\x64\x5f\162\x65\x61\163\157\156" => $reason]); $this->reportRenderer->renderAndStorePdf($order, $amendedReport); LabOrderEvent::create(["\157\x72\x64\x65\x72\137\151\x64" => $order->id, "\146\162\157\155\137\163\x74\141\164\x65" => LabState::RELEASED->value, "\164\157\x5f\x73\x74\x61\164\x65" => LabState::RELEASED->value, "\x75\163\x65\x72\x5f\x69\x64" => $amendedBy, "\155\145\x74\141" => ["\141\x63\164\151\157\x6e" => "\x61\155\145\x6e\144\145\144\137\x72\145\x70\x6f\x72\164", "\160\x72\145\166\151\157\x75\163\x5f\166\145\162\x73\151\x6f\156" => $latestReport->version, "\156\x65\x77\x5f\166\145\x72\x73\x69\x6f\x6e" => $newVersion, "\x61\155\x65\156\x64\137\162\145\x61\163\x6f\156" => $reason, "\156\145\167\x5f\x70\x64\146\137\163\x68\141\62\x35\66" => $amendedReport->pdf_sha256]]); return $amendedReport; }); } }

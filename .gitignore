@@ -7,6 +7,8 @@
 /storage/*.key
 /storage/license/*private*.key
 /storage/license/.sys_state
+/storage/license/.machine_id
+/storage/license/*.lic
 license_generator.php
 generate_license.php
 /storage/pail

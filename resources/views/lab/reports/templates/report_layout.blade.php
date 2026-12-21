@@ -44,8 +44,11 @@
     $techLabel = $labSetting->technician_signature_label ?: 'Prepared By';
     $pathLabel = $labSetting->pathologist_signature_label ?: 'Verified By';
 
-    $technicianSignUri = ($isApproved && $printWithSignature) ? $labSetting->getTechnicianSignUri() : '';
-    $pathologistSignUri = ($isApproved && $printWithSignature) ? $labSetting->getPathologistSignUri() : '';
+    $showTechDigitalSign = (bool) ($labSetting->show_technician_signature ?? true);
+    $showPathDigitalSign = (bool) ($labSetting->show_pathologist_signature ?? true);
+
+    $technicianSignUri = ($isApproved && $printWithSignature && $showTechDigitalSign) ? $labSetting->getTechnicianSignUri() : '';
+    $pathologistSignUri = ($isApproved && $printWithSignature && $showPathDigitalSign) ? $labSetting->getPathologistSignUri() : '';
 
     // Top and Bottom Margins (configured in mm)
     $hasHeaderImage = $withLetterhead && $labSetting->use_letterhead_image && !empty($headerImageUri);
@@ -117,16 +120,71 @@
     })->filter()->unique()->values();
     $combinedSpecimenName = $allSpecimens->isNotEmpty() ? $allSpecimens->implode(', ') : null;
 
-    // Smart Pagination & Chunking:
-    // Guarantees Header, Patient details, Signatures, and Footer are common across all pages.
-    // 30 rows capacity per page
-    $maxRowsPerPage = 30;
+    // Dynamic height reservation for bottom signature / footer / disclaimer block (in mm)
+    $sigImgMm = round($sigHeight * 0.2646, 1); // px -> mm at 96 DPI
+    $sigBlockMm = 0;
+    if ($isApproved && $signaturePosition === 'bottom_of_page') {
+        // top padding + role label (~5mm) + sig image/line + name/designation/degree (~14mm) + bottom padding + safety buffer (3mm)
+        $sigBlockMm = $sigSpaceTop + 5 + $sigImgMm + 14 + $sigSpaceBottom + 3;
+    }
+    $footerBlockMm = 0;
+    if ($withLetterhead) {
+        if ($hasFooterImage) {
+            $footerBlockMm = round((int) ($labSetting->footer_height ?? 60) * 0.2646, 1) + 3;
+        } else {
+            $footerBlockMm = 16;
+        }
+    }
+    $disclaimerMm = !empty($labSetting->report_disclaimer) ? 6 : 0;
+    $bottomReserveMm = (int) ceil($sigBlockMm + $footerBlockMm + $disclaimerMm);
+
+    // Dynamic header + patient box height estimate (in mm)
+    $headerBlockMm = 0;
+    if ($withLetterhead) {
+        if ($hasHeaderImage) {
+            $headerBlockMm = round((int) ($labSetting->header_height ?? 110) * 0.2646, 1) + 3;
+        } else {
+            $headerBlockMm = 20;
+        }
+    }
+    $patientBoxMm = 24;
+    $tableOverheadMm = 22; // thead + dept heading + test title + end-of-report divider
+    $availableRowsMm = max(40, $pdfPageHeight - $bottomReserveMm - $headerBlockMm - $patientBoxMm - $tableOverheadMm);
+    // At 9pt DejaVu Sans, line-height 1.2, padding 1.5px top/bottom ≈ 5.1mm per row (use 5.4mm safety factor)
+    $estimatedRowMm = 5.4;
+    $maxRowsPerPage = max(8, (int) floor($availableRowsMm / $estimatedRowMm));
     $pages = [];
 
+    // Helper: sort an order item's printable result values to match Result Entry & Test Master order
+    // (1. Group component sequence_no via PriceResolver::expandComponents, 2. parameter.sort_order, 3. result value id)
+    $priceResolverForOrder = app(\App\Domain\Lab\Services\PriceResolver::class);
+    $getOrderedResultValues = function ($item) use ($priceResolverForOrder) {
+        $serviceOrderMap = [];
+        if ($item->service_id) {
+            $comps = $priceResolverForOrder->expandComponents((int) $item->service_id);
+            foreach ($comps as $idx => $comp) {
+                $cid = (int) $comp->id;
+                if (! array_key_exists($cid, $serviceOrderMap)) {
+                    $serviceOrderMap[$cid] = $idx;
+                }
+            }
+        }
+
+        return $item->resultValues
+            ->filter(fn($v) => (bool) ($v->include_in_print ?? true))
+            ->sortBy(function ($v) use ($serviceOrderMap) {
+                $svcId = (int) ($v->parameter?->service_id ?? 0);
+                $svcPos = array_key_exists($svcId, $serviceOrderMap) ? $serviceOrderMap[$svcId] : 999999;
+                $paramPos = (int) ($v->parameter?->sort_order ?? 999999);
+                return sprintf('%06d_%06d_%010d', $svcPos, $paramPos, (int) $v->id);
+            })
+            ->values();
+    };
+
     if (! $combineReports) {
-        // Separate mode: each test on its own page (single tests with up to 30 params fit on 1 page)
+        // Separate mode: each test on its own page (single tests with up to maxRowsPerPage params fit on 1 page)
         foreach ($reportItems as $item) {
-            $vals = $item->resultValues->filter(fn($v) => (bool) ($v->include_in_print ?? true));
+            $vals = $getOrderedResultValues($item);
             if ($item->resultValues->isNotEmpty() && $vals->isEmpty()) {
                 continue;
             }
@@ -144,24 +202,30 @@
             }
         }
     } else {
-        // Combined mode: pack tests into pages up to 30 rows per page
+        // Combined mode: pack tests into pages using actual vertical height budget (in mm)
+        // so multi-test overhead (dept headers, test titles, End of Report dividers, templates) never overflows DomPDF.
+        $combinedTheadMm = 8.0;
+        $combinedSafetyMm = 6.0;
+        $combinedBudgetMm = max(40.0, $pdfPageHeight - $bottomReserveMm - $headerBlockMm - $patientBoxMm - $combinedTheadMm - $combinedSafetyMm);
         $currentPage = [];
-        $currentRows = 0;
+        $currentMm = 0.0;
+        $currentDeptOnPage = null;
 
         foreach ($reportItems as $item) {
-            $vals = $item->resultValues->filter(fn($v) => (bool) ($v->include_in_print ?? true));
+            $vals = $getOrderedResultValues($item);
             if ($item->resultValues->isNotEmpty() && $vals->isEmpty()) {
                 continue;
             }
             $valCount = max(1, $vals->count());
-            $itemRows = 1 + $valCount + 1; // 1 row for test title + params + 1 row for End of Report marker
+            $itemDept = $getDept($item);
 
-            // If a single test alone exceeds 30 params, chunk it
+            // If a single test alone exceeds maxRowsPerPage params, chunk it
             if ($valCount > $maxRowsPerPage) {
                 if (!empty($currentPage)) {
                     $pages[] = $currentPage;
                     $currentPage = [];
-                    $currentRows = 0;
+                    $currentMm = 0.0;
+                    $currentDeptOnPage = null;
                 }
                 $chunks = $vals->chunk($maxRowsPerPage);
                 foreach ($chunks as $cIdx => $chunk) {
@@ -172,11 +236,46 @@
                 continue;
             }
 
-            // If adding this test exceeds the page capacity, start a new page
-            if (!empty($currentPage) && ($currentRows + $itemRows > $maxRowsPerPage)) {
+            // Estimate extra height from any interpretation template block (parent or component)
+            $tplExtraMm = 0.0;
+            $seenTplSvcIds = [];
+            foreach ($vals->groupBy(fn($v) => $v->parameter?->service_id ?: 0) as $compSvcId => $compVals) {
+                if (! $compSvcId) continue;
+                $compSvc = $compVals->first()?->parameter?->service;
+                if (! $compSvc) continue;
+                $compIA = is_array($compSvc->input_attributes)
+                    ? $compSvc->input_attributes
+                    : (json_decode((string) $compSvc->input_attributes, true) ?: []);
+                $isCompAbn = $compVals->contains(fn($v) => in_array($v->flag, ['H', 'HH', 'L', 'LL', 'A'], true));
+                $cTplText = trim(strip_tags((string) ($isCompAbn ? ($compIA['template']['abnormal'] ?? '') : ($compIA['template']['normal'] ?? ''))));
+                if ($cTplText !== '') {
+                    $seenTplSvcIds[] = (int) $compSvcId;
+                    $lines = max(1, (int) ceil(mb_strlen($cTplText) / 95) + substr_count($cTplText, "\n"));
+                    $tplExtraMm += 4.0 + ($lines * 3.8);
+                }
+            }
+            if ($item->service && ! in_array((int) $item->service_id, $seenTplSvcIds, true)) {
+                $srvIA = is_array($item->service->input_attributes)
+                    ? $item->service->input_attributes
+                    : (json_decode((string) $item->service->input_attributes, true) ?: []);
+                $anyAbn = $vals->contains(fn($v) => in_array($v->flag, ['H', 'HH', 'L', 'LL', 'A'], true));
+                $pTplText = trim(strip_tags((string) ($anyAbn ? ($srvIA['template']['abnormal'] ?? '') : ($srvIA['template']['normal'] ?? ''))));
+                if ($pTplText !== '') {
+                    $lines = max(1, (int) ceil(mb_strlen($pTplText) / 95) + substr_count($pTplText, "\n"));
+                    $tplExtraMm += 4.0 + ($lines * 3.8);
+                }
+            }
+
+            // Height of this test when added to the current page vs starting a new page
+            $deptMmOnCurrent = empty($currentPage) ? 8.0 : (($itemDept !== $currentDeptOnPage) ? 9.0 : 0.0);
+            $itemBodyMm = 7.5 + ($valCount * 5.2) + $tplExtraMm + 8.5; // test title + rows + template + End of Report divider
+
+            if (!empty($currentPage) && ($currentMm + $deptMmOnCurrent + $itemBodyMm > $combinedBudgetMm)) {
                 $pages[] = $currentPage;
                 $currentPage = [];
-                $currentRows = 0;
+                $currentMm = 0.0;
+                $currentDeptOnPage = null;
+                $deptMmOnCurrent = 8.0;
             }
 
             $currentPage[] = [
@@ -185,7 +284,8 @@
                 'isFirstChunk' => true,
                 'isLastChunk' => true,
             ];
-            $currentRows += $itemRows;
+            $currentMm += $deptMmOnCurrent + $itemBodyMm;
+            $currentDeptOnPage = $itemDept;
         }
 
         if (!empty($currentPage)) {
@@ -215,9 +315,9 @@
         }
         body {
             font-family: DejaVu Sans, Arial, Helvetica, sans-serif;
-            font-size: 11px;
+            font-size: 9.5pt;
             color: #000000;
-            line-height: 1.25;
+            line-height: 1.3;
             margin: 0;
             padding: 0;
             background: #ffffff;
@@ -278,6 +378,10 @@
                 border-radius: 0 !important;
                 position: relative !important;
                 height: {{ $pdfPageHeight }}mm !important;
+                overflow: visible !important;
+            }
+            .report-content-body {
+                padding-bottom: {{ $bottomReserveMm }}mm !important;
             }
             .report-bottom-block {
                 position: absolute !important;
@@ -299,11 +403,10 @@
         @else
         .report-page {
             width: 100%;
-            height: {{ $pdfPageHeight }}mm;
+            height: {{ $pdfPageHeight - $bottomReserveMm }}mm;
             margin: 0;
-            padding: 0;
+            padding: 0 0 {{ $bottomReserveMm }}mm 0;
             position: relative;
-            box-sizing: border-box;
         }
         .report-bottom-block {
             position: absolute;
@@ -325,8 +428,8 @@
         /* Demographic Box */
         .patient-demographic-box {
             border: 1px solid #000000;
-            padding: 3px 6px;
-            margin-bottom: 4px;
+            padding: 2px 6px;
+            margin-bottom: 3px;
             background-color: #ffffff;
             page-break-inside: avoid;
         }
@@ -338,9 +441,9 @@
 
         .demographic-table td {
             vertical-align: top;
-            padding: 1.5px 3px;
-            font-size: 11px;
-            line-height: 1.25;
+            padding: 1px 3px;
+            font-size: 9.5pt;
+            line-height: 1.2;
         }
 
         .demographic-table .field-label {
@@ -362,7 +465,7 @@
         /* Department Header */
         .department-heading {
             text-align: center;
-            font-size: 12.5px;
+            font-size: 11pt;
             font-weight: 800;
             letter-spacing: 0.5px;
             text-transform: uppercase;
@@ -385,7 +488,7 @@
 
         .report-results-table thead th {
             padding: 3px 5px;
-            font-size: 11px;
+            font-size: 9.5pt;
             font-weight: 700;
             color: #000000;
             text-align: left;
@@ -394,7 +497,7 @@
 
         .report-results-table tbody tr.test-header-row td {
             font-weight: 800;
-            font-size: 12px;
+            font-size: 10.5pt;
             padding: 5px 5px 2px 5px;
             color: #000000;
             background-color: transparent;
@@ -415,7 +518,7 @@
 
         .report-results-table tbody tr.param-row td {
             padding: 1.5px 5px;
-            font-size: 10px;
+            font-size: 9pt;
             vertical-align: middle;
             border: none;
             line-height: 1.2;
@@ -446,7 +549,7 @@
             margin-top: 3px;
             padding-top: 2px;
             text-align: center;
-            font-size: 8.5px;
+            font-size: 8pt;
             color: #64748b;
             letter-spacing: 0.5px;
             page-break-inside: avoid;
@@ -465,7 +568,7 @@
             padding-top: 2px;
             width: 75%;
             text-align: center;
-            font-size: 8.5px;
+            font-size: 8pt;
             font-weight: 700;
             color: #64748b;
             letter-spacing: 0.5px;
@@ -488,13 +591,13 @@
 
         .sig-name {
             font-weight: 700;
-            font-size: 11.5px;
+            font-size: 9.5pt;
             color: #000000;
             margin-top: 2px;
         }
 
         .sig-desig {
-            font-size: 10px;
+            font-size: 8.5pt;
             color: #334155;
             line-height: 1.25;
         }
@@ -506,7 +609,7 @@
             padding: 4px 8px;
             border-radius: 4px;
             margin-bottom: 6px;
-            font-size: 10px;
+            font-size: 8.5pt;
             font-weight: bold;
             page-break-inside: avoid;
         }
@@ -723,7 +826,7 @@
                             {{-- Department Heading (Shown once per department) --}}
                             @if($isFirstChunk && ($loop->first || $itemDept !== $lastDept))
                                 <tr class="dept-header-row" style="page-break-inside: avoid;">
-                                    <td colspan="4" style="text-align: center; font-size: 12px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; padding: {{ $loop->first ? '4px 6px' : '8px 6px 4px 6px' }}; color: #000000; background-color: #ffffff; border: none;">
+                                    <td colspan="4" style="text-align: center; font-size: 11pt; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; padding: {{ $loop->first ? '4px 6px' : '8px 6px 4px 6px' }}; color: #000000; background-color: #ffffff; border: none;">
                                         {{ $itemDept }}
                                     </td>
                                 </tr>
@@ -764,10 +867,10 @@
                                 @endphp
                                 <tr>
                                     <td colspan="4" style="padding: 6px 4px; border: none !important; background: transparent !important;">
-                                        <div style="font-weight: 700; font-size: 10px; color: #0f172a; margin-bottom: 5px; letter-spacing: 0.3px;">
+                                        <div style="font-weight: 700; font-size: 9pt; color: #0f172a; margin-bottom: 5px; letter-spacing: 0.3px;">
                                             WIDAL TEST REPORT:
                                         </div>
-                                        <table style="width: 100%; border-collapse: collapse; font-size: 10px;">
+                                        <table style="width: 100%; border-collapse: collapse; font-size: 9pt;">
                                             <thead>
                                                 <tr>
                                                     <th style="text-align: left; padding: 4px 6px; border-bottom: 1px solid #cbd5e1; width: 28%;"></th>
@@ -795,7 +898,7 @@
                                                 @endforeach
                                             </tbody>
                                         </table>
-                                        <div style="margin-top: 8px; font-size: 10.5px; color: #000;">
+                                        <div style="margin-top: 8px; font-size: 9.5pt; color: #000;">
                                             <strong>Opinion:</strong> Widal test is <strong>{{ $widalPositive ? 'POSITIVE' : 'NEGATIVE' }}.</strong>
                                         </div>
                                     </td>
@@ -908,7 +1011,7 @@
                                 @endphp
                                 @if(!empty($tplBlocks))
                                     <tr>
-                                        <td colspan="4" style="padding: 5px 6px; font-size: 9.5px; color: #334155; background: #f8fafc; border-top: 1px dashed #cbd5e1;">
+                                        <td colspan="4" style="padding: 5px 6px; font-size: 8.5pt; color: #334155; background: #f8fafc; border-top: 1px dashed #cbd5e1;">
                                             @foreach($tplBlocks as $tb)
                                                 <div style="{{ !$loop->last ? 'margin-bottom: 3px;' : '' }}">
                                                     @if($tb['label'])
@@ -987,18 +1090,18 @@
                             </div>
                         @else
                             <div class="report-footer-computerized" style="width: 100%; margin-top: 8px; padding-top: 4px; border-top: 1.5px solid #0f172a; page-break-inside: avoid;">
-                                <table style="width: 100%; border-collapse: collapse; font-size: 8px; color: #334155;">
+                                <table style="width: 100%; border-collapse: collapse; font-size: 7.5pt; color: #334155;">
                                     <tr>
                                         <td style="width: 65%; vertical-align: top; text-align: left; padding: 0;">
-                                            <div style="font-size: 9.5px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.3px;">
+                                            <div style="font-size: 8.5pt; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.3px;">
                                                 {{ strtoupper($labName) }}
                                             </div>
-                                            <div style="color: #475569; margin-top: 1px; font-size: 8px;">
+                                            <div style="color: #475569; margin-top: 1px; font-size: 7.5pt;">
                                                 @if($labAddress){{ $labAddress }}@endif
                                                 @if($labAddress && ($labPhone || $labSetting->phone_alt)) &nbsp;•&nbsp; @endif
                                                 @if($labPhone)Phone: {{ $labPhone }}@if($labSetting->phone_alt) / {{ $labSetting->phone_alt }}@endif @endif
                                             </div>
-                                            <div style="color: #64748b; font-size: 7.5px; margin-top: 1px;">
+                                            <div style="color: #64748b; font-size: 7pt; margin-top: 1px;">
                                                 @if($labSetting->email)Email: {{ $labSetting->email }} &nbsp;•&nbsp; @endif
                                                 @if($labSetting->website)Web: {{ $labSetting->website }} &nbsp;•&nbsp; @endif
                                                 @if($labGst)GSTIN: {{ $labGst }}@endif
@@ -1007,10 +1110,10 @@
                                             </div>
                                         </td>
                                         <td style="width: 35%; vertical-align: top; text-align: right; padding: 0;">
-                                            <div style="font-size: 7.5px; color: #475569; text-transform: uppercase; letter-spacing: 0.3px; font-weight: 600;">
+                                            <div style="font-size: 7pt; color: #475569; text-transform: uppercase; letter-spacing: 0.3px; font-weight: 600;">
                                                 {{ $labAccreditation }}
                                             </div>
-                                            <div style="font-size: 7px; color: #94a3b8; margin-top: 2px;">
+                                            <div style="font-size: 6.5pt; color: #94a3b8; margin-top: 2px;">
                                                 {{ $isApproved ? 'Electronically Authenticated Diagnostic Report' : 'Draft / Interim Report • Signatures Pending Approval' }}
                                             </div>
                                         </td>
@@ -1022,7 +1125,7 @@
 
                     {{-- Medico-Legal Disclaimer --}}
                     @if($labSetting->report_disclaimer)
-                        <div class="report-disclaimer" style="margin-top: 2px; font-size: 7.5px; color: #64748b; text-align: center; letter-spacing: 0.3px; page-break-inside: avoid;">
+                        <div class="report-disclaimer" style="margin-top: 2px; font-size: 7pt; color: #64748b; text-align: center; letter-spacing: 0.3px; page-break-inside: avoid;">
                             {{ $labSetting->report_disclaimer }}
                         </div>
                     @endif

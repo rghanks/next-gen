@@ -793,4 +793,84 @@ class ResultController extends Controller
             'removed_service_id' => $componentServiceId,
         ]);
     }
+
+    /**
+     * Reorder parameters from Result Entry and update Test Master default sort_order.
+     */
+    public function reorderParameters(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'order_item_id' => ['required', 'integer', 'exists:lab_order_items,id'],
+            'parameter_ids' => ['required', 'array', 'min:1'],
+            'parameter_ids.*' => ['integer', 'exists:lab_parameters,id'],
+        ]);
+
+        $orderItem = LabOrderItem::with(['order', 'service'])->findOrFail((int) $data['order_item_id']);
+        $parameterIds = array_values(array_unique(array_map('intval', $data['parameter_ids'])));
+
+        DB::transaction(function () use ($parameterIds, $orderItem, $request) {
+            $params = LabParameter::whereIn('id', $parameterIds)->get()->keyBy('id');
+
+            // 1. Update per-service parameter sort_order (preserves Test Master default inside each service)
+            $perServiceSeq = [];
+            // 2. Track ordered component service IDs for group panels (InvestigationGroupTestIndex.sequence_no)
+            $orderedServiceIds = [];
+
+            foreach ($parameterIds as $pid) {
+                $param = $params->get($pid);
+                if (! $param) {
+                    continue;
+                }
+                $svcId = (int) $param->service_id;
+                $perServiceSeq[$svcId] = ($perServiceSeq[$svcId] ?? 0) + 1;
+                $param->sort_order = $perServiceSeq[$svcId];
+                $param->save();
+
+                if (! in_array($svcId, $orderedServiceIds, true)) {
+                    $orderedServiceIds[] = $svcId;
+                }
+            }
+
+            // 3. If this item is a group/subgroup/package, sync InvestigationGroupTestIndex.sequence_no
+            $parentService = $orderItem->service;
+            if ($parentService && ($parentService->is_group || $parentService->is_subgroup || $parentService->flag === 'lab_package')) {
+                $groupIds = [(int) $parentService->id];
+                $subGroupIds = InvestigationGroupTestIndex::where('group_id', $parentService->id)
+                    ->where('is_active', 1)
+                    ->pluck('test_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+                $groupIds = array_values(array_unique(array_merge($groupIds, $subGroupIds)));
+
+                $seqNo = 1;
+                foreach ($orderedServiceIds as $svcId) {
+                    $updated = InvestigationGroupTestIndex::whereIn('group_id', $groupIds)
+                        ->where('test_id', $svcId)
+                        ->where('is_active', 1)
+                        ->update(['sequence_no' => $seqNo]);
+                    if ($updated > 0) {
+                        $seqNo++;
+                    }
+                }
+            }
+
+            LabOrderEvent::create([
+                'order_id' => $orderItem->lab_order_id ?? $orderItem->order?->id,
+                'order_item_id' => $orderItem->id,
+                'from_state' => $orderItem->status->value,
+                'to_state' => $orderItem->status->value,
+                'user_id' => $request->user()?->id,
+                'meta' => [
+                    'action' => 'parameters_reordered',
+                    'parameter_ids' => $parameterIds,
+                    'service_order' => $orderedServiceIds,
+                ],
+            ]);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Sequence saved and synced to Test Master default.',
+        ]);
+    }
 }

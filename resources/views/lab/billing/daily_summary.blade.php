@@ -418,25 +418,32 @@
     <div class="summary-filter-card">
         <form method="GET" action="{{ route('lab.billing.daily-summary') }}" id="filter-form">
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                {{-- Payment Status Filter Tabs --}}
+                {{-- Payment Status Filter Tabs + Ref Doctor Profit Tab --}}
                 <div class="d-flex align-items-center flex-wrap gap-1">
-                    <a href="{{ route('lab.billing.daily-summary', ['from_date' => $fromDate, 'to_date' => $toDate, 'q' => $search, 'status' => 'all']) }}"
-                       class="filter-tab-pill {{ $status === 'all' ? 'active' : '' }}">
+                    <a href="{{ route('lab.billing.daily-summary', ['from_date' => $fromDate, 'to_date' => $toDate, 'q' => $search, 'ref_doctor' => $refDoctor, 'status' => 'all', 'tab' => 'bills']) }}"
+                       class="filter-tab-pill {{ ($activeTab ?? 'bills') === 'bills' && $status === 'all' ? 'active' : '' }}">
                         <i class="uil uil-apps"></i>
                         <span>All Bills</span>
                         <span class="pill-badge">{{ $countAll }}</span>
                     </a>
-                    <a href="{{ route('lab.billing.daily-summary', ['from_date' => $fromDate, 'to_date' => $toDate, 'q' => $search, 'status' => 'paid']) }}"
-                       class="filter-tab-pill {{ $status === 'paid' ? 'active' : '' }}">
+                    <a href="{{ route('lab.billing.daily-summary', ['from_date' => $fromDate, 'to_date' => $toDate, 'q' => $search, 'ref_doctor' => $refDoctor, 'status' => 'paid', 'tab' => 'bills']) }}"
+                       class="filter-tab-pill {{ ($activeTab ?? 'bills') === 'bills' && $status === 'paid' ? 'active' : '' }}">
                         <i class="uil uil-check-circle text-success"></i>
                         <span>Fully Paid</span>
                         <span class="pill-badge">{{ $countPaid }}</span>
                     </a>
-                    <a href="{{ route('lab.billing.daily-summary', ['from_date' => $fromDate, 'to_date' => $toDate, 'q' => $search, 'status' => 'due']) }}"
-                       class="filter-tab-pill {{ $status === 'due' ? 'active' : '' }}">
+                    <a href="{{ route('lab.billing.daily-summary', ['from_date' => $fromDate, 'to_date' => $toDate, 'q' => $search, 'ref_doctor' => $refDoctor, 'status' => 'due', 'tab' => 'bills']) }}"
+                       class="filter-tab-pill {{ ($activeTab ?? 'bills') === 'bills' && $status === 'due' ? 'active' : '' }}">
                         <i class="uil uil-clock text-danger"></i>
                         <span>Due / Partial</span>
                         <span class="pill-badge">{{ $countDue }}</span>
+                    </a>
+                    <a href="{{ route('lab.billing.daily-summary', ['from_date' => $fromDate, 'to_date' => $toDate, 'q' => $search, 'ref_doctor' => $refDoctor, 'status' => $status, 'tab' => 'profit']) }}"
+                       class="filter-tab-pill {{ ($activeTab ?? 'bills') === 'profit' ? 'active' : '' }}"
+                       style="{{ ($activeTab ?? 'bills') === 'profit' ? 'background-color: #0f766e !important; border-color: #115e59 !important;' : 'border-color: #99f6e4; color: #0f766e;' }}">
+                        <i class="uil uil-chart-line"></i>
+                        <span>Ref Doctor Profit</span>
+                        <span class="pill-badge">{{ ($doctorProfitRows ?? collect())->count() }}</span>
                     </a>
                 </div>
 
@@ -452,30 +459,39 @@
 
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2 pt-2 border-top">
                 <input type="hidden" name="status" value="{{ $status }}">
+                <input type="hidden" name="tab" value="{{ $activeTab ?? 'bills' }}">
 
-                {{-- Date Range Controls --}}
+                {{-- Date Range & Ref Doctor Controls --}}
                 <div class="d-flex align-items-center gap-1 flex-wrap">
                     <span class="text-muted fw-semibold small" style="font-size: 11px;">From:</span>
-                    <input type="date" name="from_date" id="input-from-date" value="{{ $fromDate }}" class="form-control form-control-sm" style="height: 30px; font-size: 11px; width: 135px;">
+                    <input type="date" name="from_date" id="input-from-date" value="{{ $fromDate }}" class="form-control form-control-sm" style="height: 30px; font-size: 11px; width: 130px;">
 
                     <span class="text-muted fw-semibold small ms-1" style="font-size: 11px;">To:</span>
-                    <input type="date" name="to_date" id="input-to-date" value="{{ $toDate }}" class="form-control form-control-sm" style="height: 30px; font-size: 11px; width: 135px;">
+                    <input type="date" name="to_date" id="input-to-date" value="{{ $toDate }}" class="form-control form-control-sm" style="height: 30px; font-size: 11px; width: 130px;">
+
+                    <span class="text-muted fw-semibold small ms-2" style="font-size: 11px;">Ref By:</span>
+                    <select name="ref_doctor" id="ref-doctor-filter" class="form-select form-select-sm" style="height: 30px; font-size: 11px; width: 180px;" onchange="this.form.submit()">
+                        <option value="">All Ref Doctors</option>
+                        @foreach(($refDoctorOptions ?? collect()) as $docOpt)
+                            <option value="{{ $docOpt }}" {{ strtolower($refDoctor ?? '') === strtolower($docOpt) ? 'selected' : '' }}>{{ $docOpt }}</option>
+                        @endforeach
+                    </select>
                 </div>
 
                 {{-- Search Box & Filter Buttons --}}
                 <div class="d-flex align-items-center gap-1 flex-wrap">
-                    <div class="input-group input-group-sm" style="width: 290px;">
+                    <div class="input-group input-group-sm" style="width: 245px;">
                         <span class="input-group-text bg-light border-end-0" style="height: 30px; font-size: 11px;">
                             <i class="uil uil-search text-muted"></i>
                         </span>
-                        <input type="text" name="q" id="search-input" value="{{ $search }}" class="form-control border-start-0" placeholder="Patient name, mobile, bill no, UHID... (/)" style="height: 30px; font-size: 11.5px;">
+                        <input type="text" name="q" id="search-input" value="{{ $search }}" class="form-control border-start-0" placeholder="Name, mobile, bill no, UHID... (/)" style="height: 30px; font-size: 11.5px;">
                     </div>
 
                     <button type="submit" class="btn btn-sm btn-primary fw-semibold" style="height: 30px; font-size: 11px; padding: 0 10px;">
                         <i class="uil uil-filter me-1"></i>Filter
                     </button>
 
-                    @if($search || $status !== 'all' || $fromDate !== Carbon\Carbon::now()->startOfMonth()->toDateString())
+                    @if($search || ($refDoctor ?? '') !== '' || $status !== 'all' || ($activeTab ?? 'bills') !== 'bills' || $fromDate !== Carbon\Carbon::now()->startOfMonth()->toDateString())
                         <a href="{{ route('lab.billing.daily-summary') }}" class="btn btn-sm btn-outline-danger" style="height: 30px; font-size: 11px; padding: 0 8px;" title="Reset filters">
                             <i class="uil uil-times me-1"></i>Clear
                         </a>
@@ -485,6 +501,180 @@
         </form>
     </div>
 
+    @if(($activeTab ?? 'bills') === 'profit')
+    {{-- ══════════════════════════════════════════════════════════════ --}}
+    {{-- 4B. REF DOCTOR COMMISSION & PROFIT CALCULATION TAB             --}}
+    {{-- ══════════════════════════════════════════════════════════════ --}}
+    <div class="row g-2 mb-2">
+        <div class="col-md-3">
+            <div class="kpi-card">
+                <div>
+                    <div class="kpi-title">Gross Billed (Before Disc.)</div>
+                    <div class="kpi-value text-dark">₹<span id="profit-kpi-billed">{{ number_format($profitTotals['gross_billed'] ?? 0, 2) }}</span></div>
+                    <div class="text-muted small" style="font-size: 10px;">{{ $profitTotals['bills_count'] ?? 0 }} bills · {{ ($doctorProfitRows ?? collect())->count() }} doctor(s)</div>
+                </div>
+                <div class="kpi-icon-wrap" style="background-color: #e0f2fe; color: #0284c7;">
+                    <i class="uil uil-file-medical-alt"></i>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="kpi-card">
+                <div>
+                    <div class="kpi-title">Total Discount</div>
+                    <div class="kpi-value text-danger">₹<span id="profit-kpi-discount">{{ number_format($profitTotals['total_discount'] ?? 0, 2) }}</span></div>
+                    <div class="text-muted small" style="font-size: 10px;">Deducted from doctor's % cut</div>
+                </div>
+                <div class="kpi-icon-wrap" style="background-color: #fee2e2; color: #dc2626;">
+                    <i class="uil uil-tag-alt"></i>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="kpi-card">
+                <div>
+                    <div class="kpi-title">Doctor Cut (After Disc.)</div>
+                    <div class="kpi-value text-warning">₹<span id="profit-kpi-commission">{{ number_format($profitTotals['commission_amount'] ?? 0, 2) }}</span></div>
+                    <div class="text-muted small" style="font-size: 10px;">max(0, Gross×% − Discount)</div>
+                </div>
+                <div class="kpi-icon-wrap" style="background-color: #fef3c7; color: #d97706;">
+                    <i class="uil uil-percentage"></i>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="kpi-card">
+                <div>
+                    <div class="kpi-title">Net Lab Profit</div>
+                    <div class="kpi-value text-success">₹<span id="profit-kpi-profit">{{ number_format($profitTotals['profit_amount'] ?? 0, 2) }}</span></div>
+                    <div class="text-muted small" style="font-size: 10px;">Net billed minus doctor cut</div>
+                </div>
+                <div class="kpi-icon-wrap" style="background-color: #dcfce7; color: #16a34a;">
+                    <i class="uil uil-chart-growth"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="bills-table-card">
+        <div class="d-flex justify-content-between align-items-center px-3 py-2 bg-light border-bottom flex-wrap gap-1">
+            <div class="fw-bold text-dark" style="font-size: 12.5px;">
+                <i class="uil uil-user-md text-teal me-1"></i> Referring Doctor Commission &amp; Profit Summary
+            </div>
+            <div class="text-muted" style="font-size: 11px;">
+                Formula: <strong>Doctor Cut = (Gross × %) − Discount</strong> &nbsp;•&nbsp; <strong>Lab Profit = Net Billed − Doctor Cut</strong>
+            </div>
+        </div>
+        <div class="table-container">
+            <table class="table-bills" id="ref-profit-table">
+                <thead>
+                    <tr>
+                        <th style="width: 40px; text-align: center;">#</th>
+                        <th>Referring Doctor</th>
+                        <th style="width: 65px; text-align: center;">Bills</th>
+                        <th style="width: 110px; text-align: right;">Gross (₹)</th>
+                        <th style="width: 105px; text-align: right;">Discount (₹)</th>
+                        <th style="width: 110px; text-align: right;">Net Billed (₹)</th>
+                        <th style="width: 105px; text-align: right;">Collected (₹)</th>
+                        <th style="width: 155px; text-align: center;">Commission %</th>
+                        <th style="width: 120px; text-align: right;">Doctor Cut (₹)</th>
+                        <th style="width: 120px; text-align: right;">Lab Profit (₹)</th>
+                        <th style="width: 90px; text-align: center;">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse(($doctorProfitRows ?? collect()) as $idx => $pRow)
+                    <tr class="profit-doc-row"
+                        data-doctor-name="{{ $pRow['doctor_name'] }}"
+                        data-gross-billed="{{ number_format($pRow['gross_billed'], 2, '.', '') }}"
+                        data-discount="{{ number_format($pRow['total_discount'], 2, '.', '') }}"
+                        data-net-billed="{{ number_format($pRow['net_billed'], 2, '.', '') }}">
+                        <td class="text-center text-muted fw-bold">{{ $idx + 1 }}</td>
+                        <td>
+                            <div class="fw-bold text-dark" style="font-size: 12px;">{{ $pRow['doctor_name'] }}</div>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge bg-light text-dark border fw-bold">{{ $pRow['bills_count'] }}</span>
+                        </td>
+                        <td class="text-end fw-semibold">₹{{ number_format($pRow['gross_billed'], 2) }}</td>
+                        <td class="text-end {{ $pRow['total_discount'] > 0 ? 'text-danger fw-semibold' : 'text-muted' }}">
+                            @if($pRow['total_discount'] > 0)
+                                -₹{{ number_format($pRow['total_discount'], 2) }}
+                            @else
+                                ₹0.00
+                            @endif
+                        </td>
+                        <td class="text-end fw-semibold">₹{{ number_format($pRow['net_billed'], 2) }}</td>
+                        <td class="text-end text-success fw-semibold">₹{{ number_format($pRow['collected'], 2) }}</td>
+                        <td class="text-center">
+                            <div class="input-group input-group-sm justify-content-center" style="width: 140px; margin: 0 auto;">
+                                <input type="number"
+                                       step="0.01"
+                                       min="0"
+                                       max="100"
+                                       class="form-control text-end input-ref-commission-pct"
+                                       value="{{ number_format($pRow['commission_percent'], 2, '.', '') }}"
+                                       style="height: 26px; font-size: 11.5px;">
+                                <span class="input-group-text bg-light" style="height: 26px; font-size: 10.5px;">%</span>
+                                <button type="button"
+                                        class="btn btn-primary btn-save-ref-commission px-2"
+                                        title="Save commission % for {{ $pRow['doctor_name'] }}"
+                                        style="height: 26px; font-size: 10.5px;">
+                                    <i class="uil uil-save"></i>
+                                </button>
+                            </div>
+                        </td>
+                        <td class="text-end fw-bold text-warning cell-commission-amt">
+                            ₹{{ number_format($pRow['commission_amount'], 2) }}
+                            @if($pRow['total_discount'] > 0 && $pRow['commission_percent'] > 0)
+                                <div class="text-muted fw-normal" style="font-size: 9.5px;">
+                                    (₹{{ number_format($pRow['base_commission'], 0) }} − ₹{{ number_format($pRow['total_discount'], 0) }})
+                                </div>
+                            @endif
+                        </td>
+                        <td class="text-end fw-bold text-success cell-profit-amt">₹{{ number_format($pRow['profit_amount'], 2) }}</td>
+                        <td class="text-center">
+                            <a href="{{ route('lab.billing.daily-summary', ['from_date' => $fromDate, 'to_date' => $toDate, 'ref_doctor' => $pRow['doctor_name'], 'status' => $status, 'tab' => 'bills']) }}"
+                               class="btn btn-sm btn-outline-primary py-0 px-2"
+                               style="font-size: 10.5px; height: 24px; line-height: 22px;">
+                                View Bills
+                            </a>
+                        </td>
+                    </tr>
+                    @empty
+                    <tr>
+                        <td colspan="11" class="text-center text-muted py-4">
+                            No billing records found for the selected date range and filters.
+                        </td>
+                    </tr>
+                    @endforelse
+                </tbody>
+                @if(($doctorProfitRows ?? collect())->isNotEmpty())
+                <tfoot>
+                    <tr class="table-light fw-bold" style="border-top: 2px solid #cbd5e1;">
+                        <td colspan="2" class="text-end text-uppercase" style="font-size: 11px;">Grand Total</td>
+                        <td class="text-center">{{ $profitTotals['bills_count'] ?? 0 }}</td>
+                        <td class="text-end">₹{{ number_format($profitTotals['gross_billed'] ?? 0, 2) }}</td>
+                        <td class="text-end text-danger">
+                            @if(($profitTotals['total_discount'] ?? 0) > 0)
+                                -₹{{ number_format($profitTotals['total_discount'] ?? 0, 2) }}
+                            @else
+                                ₹0.00
+                            @endif
+                        </td>
+                        <td class="text-end">₹{{ number_format($profitTotals['net_billed'] ?? 0, 2) }}</td>
+                        <td class="text-end text-success">₹{{ number_format($profitTotals['collected'] ?? 0, 2) }}</td>
+                        <td class="text-center text-muted" style="font-size: 10.5px;">—</td>
+                        <td class="text-end text-warning" id="profit-total-commission">₹{{ number_format($profitTotals['commission_amount'] ?? 0, 2) }}</td>
+                        <td class="text-end text-success" id="profit-total-net">₹{{ number_format($profitTotals['profit_amount'] ?? 0, 2) }}</td>
+                        <td></td>
+                    </tr>
+                </tfoot>
+                @endif
+            </table>
+        </div>
+    </div>
+    @else
     {{-- ══════════════════════════════════════════════════════════════ --}}
     {{-- 4. BILLS REPORT TABLE                                          --}}
     {{-- ══════════════════════════════════════════════════════════════ --}}
@@ -673,6 +863,7 @@
             </div>
         </div>
     </div>
+    @endif
 
 </div>
 
@@ -1652,6 +1843,81 @@
             e.preventDefault();
             $('#search-input').focus().select();
         }
+    });
+
+    // 12. Ref Doctor Profit Calculation: live recalc + AJAX save
+    function formatInr(val) {
+        return '₹' + (Number(val) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function recalcProfitTotals() {
+        let totalComm = 0;
+        let totalProfit = 0;
+        $('#ref-profit-table tbody tr.profit-doc-row').each(function() {
+            const row = $(this);
+            const gross = parseFloat(row.data('gross-billed')) || 0;
+            const discount = parseFloat(row.data('discount')) || 0;
+            const net = parseFloat(row.data('net-billed')) || Math.max(0, gross - discount);
+            let pct = parseFloat(row.find('.input-ref-commission-pct').val());
+            if (isNaN(pct) || pct < 0) pct = 0;
+            if (pct > 100) pct = 100;
+            const baseComm = Math.round((gross * pct / 100) * 100) / 100;
+            const comm = Math.round(Math.max(0, baseComm - discount) * 100) / 100;
+            const profit = Math.round((net - comm) * 100) / 100;
+            let commHtml = formatInr(comm);
+            if (discount > 0 && pct > 0) {
+                commHtml += '<div class="text-muted fw-normal" style="font-size: 9.5px;">(' + formatInr(baseComm) + ' − ' + formatInr(discount) + ')</div>';
+            }
+            row.find('.cell-commission-amt').html(commHtml);
+            row.find('.cell-profit-amt').text(formatInr(profit));
+            totalComm += comm;
+            totalProfit += profit;
+        });
+        $('#profit-total-commission').text(formatInr(totalComm));
+        $('#profit-total-net').text(formatInr(totalProfit));
+        $('#profit-kpi-commission').text(totalComm.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+        $('#profit-kpi-profit').text(totalProfit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    }
+
+    $(document).on('input', '.input-ref-commission-pct', function() {
+        recalcProfitTotals();
+    });
+
+    $(document).on('click', '.btn-save-ref-commission', function() {
+        const btn = $(this);
+        const row = btn.closest('tr.profit-doc-row');
+        const doctorName = row.data('doctor-name');
+        let pct = parseFloat(row.find('.input-ref-commission-pct').val());
+        if (isNaN(pct) || pct < 0 || pct > 100) {
+            alert('Please enter a valid commission percentage between 0 and 100.');
+            return;
+        }
+        const origHtml = btn.html();
+        btn.prop('disabled', true).html('<i class="uil uil-spinner-alt uil-spin"></i>');
+
+        $.ajax({
+            url: "{{ route('lab.billing.referral-commission') }}",
+            method: 'POST',
+            data: {
+                _token: $('meta[name="csrf-token"]').attr('content'),
+                doctor_name: doctorName,
+                commission_percent: pct
+            },
+            success: function(res) {
+                recalcProfitTotals();
+                if (window.lisToast) {
+                    window.lisToast(res.message || 'Commission saved.', 'success');
+                }
+            },
+            error: function(xhr) {
+                const msg = xhr.responseJSON?.message || 'Failed to save commission percentage.';
+                if (window.lisToast) window.lisToast(msg, 'danger');
+                else alert(msg);
+            },
+            complete: function() {
+                btn.prop('disabled', false).html(origHtml);
+            }
+        });
     });
 
 })(jQuery);

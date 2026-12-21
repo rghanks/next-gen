@@ -26,10 +26,13 @@ jobs:
           php-version: '8.2'
           extensions: mbstring, openssl, json, tokenizer
 
-      - name: 3. Strip sensitive vendor files
+      - name: 3. Strip sensitive vendor and machine-specific license files
         run: |
-          echo "Removing private key and vendor license generator..."
+          echo "Removing private key, vendor license generator, and machine-specific license files..."
           rm -f storage/license/license_private.key
+          rm -f storage/license/license.lic
+          rm -f storage/license/.machine_id
+          rm -f storage/license/.sys_state
           rm -f app/Console/Commands/LicenseGenerate.php
           # Ensure license_public.key stays intact for verification
           if [ ! -f storage/license/license_public.key ]; then

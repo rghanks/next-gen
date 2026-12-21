@@ -578,7 +578,7 @@
                 if (item.is_outsource) {
                     content += `<span class="badge-outsource">Outsource</span>`;
                 }
-                content += `<span class="badge-rate">₹${parseFloat(item.price || 100).toFixed(0)}</span>`;
+                content += `<span class="badge-rate">₹${parseFloat(item.price ?? 0).toFixed(0)}</span>`;
                 content += `</div>`;
 
                 li.html(content);

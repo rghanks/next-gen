@@ -380,6 +380,29 @@
         box-shadow: 0 10px 25px rgba(0,0,0,0.2);
         overflow: hidden;
     }
+    /* Drag & Drop Row Reordering */
+    .drag-handle-cell {
+        cursor: grab;
+        color: #94a3b8;
+        user-select: none;
+        white-space: nowrap;
+    }
+    .drag-handle-cell:hover {
+        color: #0284c7;
+    }
+    .drag-handle-cell:active {
+        cursor: grabbing;
+    }
+    tr.param-row.is-dragging {
+        opacity: 0.45;
+        background-color: #e0f2fe !important;
+    }
+    tr.param-row.drag-over-top td {
+        border-top: 2px solid #0284c7 !important;
+    }
+    tr.param-row.drag-over-bottom td {
+        border-bottom: 2px solid #0284c7 !important;
+    }
 </style>
 @endpush
 
@@ -535,7 +558,7 @@
                         <table class="table-result-entry">
                             <thead>
                                 <tr>
-                                    <th class="text-center" style="width: 32px;">#</th>
+                                    <th class="text-center" style="width: 48px;" title="Drag row to reorder (updates Test Master & Print order)">#</th>
                                     <th class="text-center" style="width: 44px;" title="Include parameter in print report">
                                         <input type="checkbox" class="form-check-input check-all-print" {{ $allChecked ? 'checked' : '' }} title="Select / Unselect all for print">
                                     </th>
@@ -587,6 +610,7 @@
                                             $compName = trim($sec['component_service']->service ?? '');
                                         @endphp
                                         <tr data-param-id="{{ $p->id }}"
+                                            draggable="true"
                                             class="param-row {{ $isPrintChecked ? '' : 'row-print-excluded' }}"
                                             data-component-service-id="{{ $sec['component_service']->id }}"
                                             data-component-name="{{ $sec['component_service']->service }}"
@@ -613,8 +637,10 @@
                                             data-formula="{{ $p->formula ?? '' }}"
                                             data-decimals="{{ $p->decimal_places ?? 2 }}">
                                             
-                                            <!-- S.N. -->
-                                            <td class="text-center text-muted fw-bold param-sn-cell">{{ $globalIdx++ }}</td>
+                                            <!-- Drag Handle & S.N. -->
+                                            <td class="text-center text-muted fw-bold drag-handle-cell" title="Drag to reorder row (saves to Test Master & Print)">
+                                                <i class="uil uil-draggabledots me-0" style="font-size: 13px; vertical-align: middle;"></i><span class="param-sn-cell">{{ $globalIdx++ }}</span>
+                                            </td>
 
                                             <!-- Print Checkbox (default checked) -->
                                             <td class="text-center align-middle">
@@ -2066,6 +2092,95 @@
         });
     });
     @endif
+
+    // 11. Drag-and-Drop Row Reordering (syncs to Test Master default & Print)
+    let draggedParamRow = null;
+
+    function persistEntryRowOrder(tbody) {
+        const card = tbody.closest('.investigation-entry-card, .item-card');
+        const orderItemId = card.data('item-id');
+        const ids = [];
+        tbody.find('tr.param-row').each(function(idx) {
+            $(this).find('.param-sn-cell').text(idx + 1);
+            const pid = parseInt($(this).data('param-id'), 10);
+            if (pid) ids.push(pid);
+        });
+        if (!orderItemId || ids.length < 2) return;
+
+        $.ajax({
+            url: "{{ route('lab.results.reorder-parameters') }}",
+            method: 'POST',
+            data: {
+                _token: $('meta[name="csrf-token"]').attr('content'),
+                order_item_id: orderItemId,
+                parameter_ids: ids
+            },
+            success: function(res) {
+                if (window.lisToast) {
+                    window.lisToast(res.message || 'Sequence saved and synced to Test Master default.', 'success');
+                }
+            },
+            error: function(xhr) {
+                const err = xhr.responseJSON?.message || 'Failed to save parameter sequence.';
+                if (window.lisToast) window.lisToast(err, 'danger');
+            }
+        });
+    }
+
+    $(document).on('dragstart', '.table-result-entry tbody tr.param-row', function(e) {
+        const tag = (e.target.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button') {
+            e.preventDefault();
+            return;
+        }
+        draggedParamRow = this;
+        $(this).addClass('is-dragging');
+        if (e.originalEvent && e.originalEvent.dataTransfer) {
+            e.originalEvent.dataTransfer.effectAllowed = 'move';
+            e.originalEvent.dataTransfer.setData('text/plain', String($(this).data('param-id')));
+        }
+    });
+
+    $(document).on('dragover', '.table-result-entry tbody tr.param-row', function(e) {
+        if (!draggedParamRow || draggedParamRow === this) return;
+        if ($(draggedParamRow).closest('tbody')[0] !== $(this).closest('tbody')[0]) return;
+        e.preventDefault();
+        const rect = this.getBoundingClientRect();
+        const midY = rect.top + rect.height / 2;
+        const clientY = e.originalEvent ? e.originalEvent.clientY : e.clientY;
+        $(this).removeClass('drag-over-top drag-over-bottom');
+        if (clientY < midY) {
+            $(this).addClass('drag-over-top');
+        } else {
+            $(this).addClass('drag-over-bottom');
+        }
+    });
+
+    $(document).on('dragleave', '.table-result-entry tbody tr.param-row', function() {
+        $(this).removeClass('drag-over-top drag-over-bottom');
+    });
+
+    $(document).on('drop', '.table-result-entry tbody tr.param-row', function(e) {
+        if (!draggedParamRow || draggedParamRow === this) return;
+        const srcTbody = $(draggedParamRow).closest('tbody');
+        const dstTbody = $(this).closest('tbody');
+        if (srcTbody[0] !== dstTbody[0]) return;
+        e.preventDefault();
+
+        if ($(this).hasClass('drag-over-top')) {
+            $(draggedParamRow).insertBefore(this);
+        } else {
+            $(draggedParamRow).insertAfter(this);
+        }
+        dstTbody.find('tr.param-row').removeClass('drag-over-top drag-over-bottom is-dragging');
+        draggedParamRow = null;
+        persistEntryRowOrder(dstTbody);
+    });
+
+    $(document).on('dragend', '.table-result-entry tbody tr.param-row', function() {
+        $('.table-result-entry tbody tr.param-row').removeClass('is-dragging drag-over-top drag-over-bottom');
+        draggedParamRow = null;
+    });
 
 })(jQuery);
 </script>

@@ -463,6 +463,13 @@
                                     @endif
                                 </div>
                                 <input type="file" name="technician_signature" class="form-control form-control-sm" accept="image/*" onchange="previewImage(this, '#previewTechSign', '#noTechSignText')">
+                                <div class="form-check form-switch mt-2 pt-2 border-top">
+                                    <input class="form-check-input" type="checkbox" role="switch" name="show_technician_signature" id="checkShowTechSign" value="1" {{ ($setting->show_technician_signature ?? true) ? 'checked' : '' }}>
+                                    <label class="form-check-label fw-semibold text-dark" for="checkShowTechSign" style="font-size: 11.5px;">
+                                        Show Technician Digital Sign on Print
+                                    </label>
+                                    <div class="text-muted" style="font-size: 10px;">Turn off to hide this digital signature image on printed reports (keeps signing line).</div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -502,6 +509,13 @@
                                     @endif
                                 </div>
                                 <input type="file" name="pathologist_signature" class="form-control form-control-sm" accept="image/*" onchange="previewImage(this, '#previewPathSign', '#noPathSignText')">
+                                <div class="form-check form-switch mt-2 pt-2 border-top">
+                                    <input class="form-check-input" type="checkbox" role="switch" name="show_pathologist_signature" id="checkShowPathSign" value="1" {{ ($setting->show_pathologist_signature ?? true) ? 'checked' : '' }}>
+                                    <label class="form-check-label fw-semibold text-dark" for="checkShowPathSign" style="font-size: 11.5px;">
+                                        Show Pathologist Digital Sign on Print
+                                    </label>
+                                    <div class="text-muted" style="font-size: 10px;">Turn off to hide this digital signature image on printed reports (keeps signing line).</div>
+                                </div>
                             </div>
                         </div>
                     </div>

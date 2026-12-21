@@ -668,6 +668,8 @@
                     <tbody id="params-list-tbody">
                         @forelse($parameters as $pIdx => $paramItem)
                         <tr data-param-id="{{ $paramItem->id }}"
+                            draggable="true"
+                            class="master-param-drag-row"
                             data-param-name="{{ $paramItem->name }}"
                             data-short-code="{{ $paramItem->short_code }}"
                             data-unit="{{ $paramItem->unit ?? '' }}"
@@ -678,7 +680,9 @@
                             data-options='@json($paramItem->options ?? [])'
                             data-options-state='@json($paramItem->options_state ?? [])'
                             data-sort-order="{{ $paramItem->sort_order ?? ($pIdx + 1) }}">
-                            <td class="text-center fw-bold param-sort-idx">{{ $pIdx + 1 }}</td>
+                            <td class="text-center fw-bold" style="cursor: grab; user-select: none;" title="Drag row to reorder">
+                                <i class="uil uil-draggabledots text-muted" style="font-size: 13px; vertical-align: middle;"></i><span class="param-sort-idx">{{ $pIdx + 1 }}</span>
+                            </td>
                             <td class="fw-semibold">{{ $paramItem->name }}</td>
                             <td><span class="badge bg-light text-dark border font-monospace">{{ $paramItem->short_code }}</span></td>
                             <td><span class="badge bg-info-subtle text-primary border border-primary-subtle">{{ strtoupper($paramItem->input_type) }}</span></td>
@@ -1436,6 +1440,51 @@
                 row.insertAfter(next);
                 persistParameterOrder();
             }
+        });
+
+        // Drag-and-Drop reordering for Test Master parameter table
+        let draggedMasterRow = null;
+        $(document).on('dragstart', '#params-list-tbody tr[data-param-id]', function(e) {
+            const tag = (e.target.tagName || '').toLowerCase();
+            if (tag === 'button' || tag === 'input' || tag === 'select' || tag === 'a') {
+                e.preventDefault();
+                return;
+            }
+            draggedMasterRow = this;
+            $(this).css('opacity', '0.45');
+            if (e.originalEvent && e.originalEvent.dataTransfer) {
+                e.originalEvent.dataTransfer.effectAllowed = 'move';
+                e.originalEvent.dataTransfer.setData('text/plain', String($(this).data('param-id')));
+            }
+        });
+        $(document).on('dragover', '#params-list-tbody tr[data-param-id]', function(e) {
+            if (!draggedMasterRow || draggedMasterRow === this) return;
+            e.preventDefault();
+            const rect = this.getBoundingClientRect();
+            const clientY = e.originalEvent ? e.originalEvent.clientY : e.clientY;
+            $('#params-list-tbody tr[data-param-id]').css({ 'border-top': '', 'border-bottom': '' });
+            if (clientY < rect.top + rect.height / 2) {
+                $(this).css('border-top', '2px solid #0284c7');
+            } else {
+                $(this).css('border-bottom', '2px solid #0284c7');
+            }
+        });
+        $(document).on('drop', '#params-list-tbody tr[data-param-id]', function(e) {
+            if (!draggedMasterRow || draggedMasterRow === this) return;
+            e.preventDefault();
+            const hasTop = this.style.borderTop !== '';
+            if (hasTop) {
+                $(draggedMasterRow).insertBefore(this);
+            } else {
+                $(draggedMasterRow).insertAfter(this);
+            }
+            $('#params-list-tbody tr[data-param-id]').css({ 'opacity': '', 'border-top': '', 'border-bottom': '' });
+            draggedMasterRow = null;
+            persistParameterOrder();
+        });
+        $(document).on('dragend', '#params-list-tbody tr[data-param-id]', function() {
+            $('#params-list-tbody tr[data-param-id]').css({ 'opacity': '', 'border-top': '', 'border-bottom': '' });
+            draggedMasterRow = null;
         });
 
         $(document).on('click', '.btn-delete-param-row', function() {

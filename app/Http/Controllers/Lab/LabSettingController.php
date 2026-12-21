@@ -59,6 +59,8 @@ class LabSettingController extends Controller
             'pathologist_signature_label' => ['nullable', 'string', 'max:100'],
 
             'print_with_signature' => ['nullable', 'boolean'],
+            'show_technician_signature' => ['nullable', 'boolean'],
+            'show_pathologist_signature' => ['nullable', 'boolean'],
             'signature_position' => ['nullable', 'string', 'in:bottom_of_page,after_report'],
             'signature_page_target' => ['nullable', 'string', 'in:all_pages,last_page_only'],
             'signature_layout' => ['nullable', 'string', 'in:dual,right_only,left_only'],
@@ -133,6 +135,8 @@ class LabSettingController extends Controller
         $validated['show_qr_code'] = $request->boolean('show_qr_code', true);
         $validated['combine_reports_on_print'] = $request->boolean('combine_reports_on_print', false);
         $validated['print_with_signature'] = $request->boolean('print_with_signature', false);
+        $validated['show_technician_signature'] = $request->boolean('show_technician_signature', false);
+        $validated['show_pathologist_signature'] = $request->boolean('show_pathologist_signature', false);
         $validated['signature_position'] = $request->input('signature_position', 'bottom_of_page') ?: 'bottom_of_page';
         $validated['signature_page_target'] = $request->input('signature_page_target', 'all_pages') ?: 'all_pages';
         $validated['signature_layout'] = $request->input('signature_layout', 'dual') ?: 'dual';
@@ -268,6 +272,8 @@ class LabSettingController extends Controller
             'footer_height' => ['nullable', 'integer', 'min:20', 'max:200'],
             'footer_image' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:5120'],
             'print_with_signature' => ['nullable', 'boolean'],
+            'show_technician_signature' => ['nullable', 'boolean'],
+            'show_pathologist_signature' => ['nullable', 'boolean'],
             'signature_position' => ['nullable', 'string', 'in:bottom_of_page,after_report'],
             'signature_page_target' => ['nullable', 'string', 'in:all_pages,last_page_only'],
             'signature_space_top' => ['nullable', 'integer', 'min:0', 'max:100'],
@@ -326,6 +332,12 @@ class LabSettingController extends Controller
 
         if ($request->has('print_with_signature')) {
             $validated['print_with_signature'] = $request->boolean('print_with_signature');
+        }
+        if ($request->has('show_technician_signature')) {
+            $validated['show_technician_signature'] = $request->boolean('show_technician_signature');
+        }
+        if ($request->has('show_pathologist_signature')) {
+            $validated['show_pathologist_signature'] = $request->boolean('show_pathologist_signature');
         }
 
         unset($validated['header_image'], $validated['footer_image']);

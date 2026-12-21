@@ -463,6 +463,13 @@ class BillingController extends Controller
 
         $search = trim((string) $request->input('q', ''));
         $status = (string) $request->input('status', 'all');
+        $refDoctor = trim((string) $request->input('ref_doctor', ''));
+        $activeTab = (string) $request->input('tab', 'bills');
+        if (! in_array($activeTab, ['bills', 'profit'], true)) {
+            $activeTab = 'bills';
+        }
+
+        $refNameExpr = "COALESCE(NULLIF(TRIM(v.ref_by), ''), NULLIF(TRIM(p.referring_doctor), ''), 'Self')";
 
         $baseQuery = DB::table('patient_billing as pb')
             ->leftJoin('visitlog as v', 'pb.visit_id', '=', 'v.id')
@@ -482,6 +489,29 @@ class BillingController extends Controller
             });
         }
 
+        // All distinct referring doctor names (from master table + bills in system) for dropdown
+        $masterDoctors = ReferringDoctor::where('is_active', true)->orderBy('name')->get();
+        $masterCommissionMap = $masterDoctors->mapWithKeys(fn ($d) => [strtolower(trim((string) $d->name)) => (float) ($d->commission_percent ?? 0)])->all();
+        $billedDoctorNames = DB::table('patient_billing as pb')
+            ->leftJoin('visitlog as v', 'pb.visit_id', '=', 'v.id')
+            ->leftJoin('pi as p', 'v.patient_id', '=', 'p.id')
+            ->where('pb.is_cancelled', 0)
+            ->selectRaw("DISTINCT {$refNameExpr} as ref_name")
+            ->pluck('ref_name')
+            ->filter(fn ($n) => trim((string) $n) !== '')
+            ->values();
+        $refDoctorOptions = $masterDoctors->pluck('name')
+            ->merge($billedDoctorNames)
+            ->map(fn ($n) => trim((string) $n))
+            ->filter()
+            ->unique(fn ($n) => strtolower($n))
+            ->sort(fn ($a, $b) => strcasecmp($a, $b))
+            ->values();
+
+        if ($refDoctor !== '' && $refDoctor !== 'all') {
+            $baseQuery->whereRaw("LOWER({$refNameExpr}) = ?", [strtolower($refDoctor)]);
+        }
+
         // Summary counts for filter tabs
         $countAll = (clone $baseQuery)->count('pb.id');
         $countPaid = (clone $baseQuery)->where('pb.is_settled', 1)->count('pb.id');
@@ -496,25 +526,114 @@ class BillingController extends Controller
         }
 
         // Compute Financial KPIs on filtered bills
-        $allFilteredBillIds = (clone $filteredBase)->select('pb.id')->pluck('id')->toArray();
+        $allFilteredBillRows = (clone $filteredBase)
+            ->select(
+                'pb.id',
+                'pb.discount',
+                DB::raw("{$refNameExpr} as ref_name")
+            )
+            ->get();
+        $allFilteredBillIds = $allFilteredBillRows->pluck('id')->toArray();
         $totalBilledGross = 0.0;
         $totalCollected = 0.0;
+        $grossByBill = collect();
+        $itemDiscountByBill = collect();
+        $paidByBill = collect();
 
         if (! empty($allFilteredBillIds)) {
-            $totalBilledGross = (float) DB::table('patient_gen_bill')
+            $genBillAgg = DB::table('patient_gen_bill')
                 ->whereIn('bill_id', $allFilteredBillIds)
                 ->where('is_deleted', 0)
-                ->sum(DB::raw('(charges * qty) - discount'));
+                ->selectRaw('bill_id, SUM(charges * qty) as raw_gross, SUM(discount) as item_discount')
+                ->groupBy('bill_id')
+                ->get();
 
-            $totalCollected = (float) DB::table('billing_payment_type')
+            $grossByBill = $genBillAgg->pluck('raw_gross', 'bill_id');
+            $itemDiscountByBill = $genBillAgg->pluck('item_discount', 'bill_id');
+
+            $paidByBill = DB::table('billing_payment_type')
                 ->whereIn('bill_id', $allFilteredBillIds)
                 ->where('is_deleted', 0)
-                ->sum('amount');
+                ->selectRaw('bill_id, SUM(amount) as paid_amt')
+                ->groupBy('bill_id')
+                ->pluck('paid_amt', 'bill_id');
+
+            $totalBilledGross = (float) $grossByBill->sum();
+            $totalCollected = (float) $paidByBill->sum();
         }
 
-        $totalDiscounts = (float) (clone $filteredBase)->sum('pb.discount');
+        $totalItemDiscounts = (float) $itemDiscountByBill->sum();
+        $totalBillDiscounts = (float) (clone $filteredBase)->sum('pb.discount');
+        $totalDiscounts = $totalItemDiscounts + $totalBillDiscounts;
         $totalBilledNet = max(0, $totalBilledGross - $totalDiscounts);
         $totalDue = max(0, round($totalBilledNet - $totalCollected, 2));
+
+        // Build Ref Doctor Profit Calculation Summary (grouped per referring doctor)
+        // Formula: Doctor Cut = max(0, (Gross Billed * Commission% / 100) - Discount Given)
+        //          Lab Profit = Net Billed - Doctor Cut
+        $profitGrouped = [];
+        foreach ($allFilteredBillRows as $bRow) {
+            $docLabel = trim((string) ($bRow->ref_name ?: 'Self'));
+            $key = strtolower($docLabel);
+            if (! isset($profitGrouped[$key])) {
+                $profitGrouped[$key] = [
+                    'doctor_name' => $docLabel,
+                    'bills_count' => 0,
+                    'gross_billed' => 0.0,
+                    'total_discount' => 0.0,
+                    'net_billed' => 0.0,
+                    'collected' => 0.0,
+                    'due' => 0.0,
+                    'commission_percent' => (float) ($masterCommissionMap[$key] ?? 0.0),
+                ];
+            }
+            $billRawGross = (float) ($grossByBill[$bRow->id] ?? 0.0);
+            $billTotalDiscount = (float) ($itemDiscountByBill[$bRow->id] ?? 0.0) + (float) ($bRow->discount ?? 0.0);
+            $billNet = max(0.0, $billRawGross - $billTotalDiscount);
+            $billPaid = (float) ($paidByBill[$bRow->id] ?? 0.0);
+            $billDue = max(0.0, round($billNet - $billPaid, 2));
+
+            $profitGrouped[$key]['bills_count']++;
+            $profitGrouped[$key]['gross_billed'] += $billRawGross;
+            $profitGrouped[$key]['total_discount'] += $billTotalDiscount;
+            $profitGrouped[$key]['net_billed'] += $billNet;
+            $profitGrouped[$key]['collected'] += $billPaid;
+            $profitGrouped[$key]['due'] += $billDue;
+        }
+
+        $totalBaseCommission = 0.0;
+        $totalCommission = 0.0;
+        $totalProfit = 0.0;
+        $doctorProfitRows = collect($profitGrouped)
+            ->map(function (array $row) use (&$totalBaseCommission, &$totalCommission, &$totalProfit) {
+                $pct = max(0.0, min(100.0, (float) $row['commission_percent']));
+                $baseComm = round($row['gross_billed'] * $pct / 100, 2);
+                $commAmt = round(max(0.0, $baseComm - $row['total_discount']), 2);
+                $profitAmt = round($row['net_billed'] - $commAmt, 2);
+                $totalBaseCommission += $baseComm;
+                $totalCommission += $commAmt;
+                $totalProfit += $profitAmt;
+                $row['commission_percent'] = $pct;
+                $row['base_commission'] = $baseComm;
+                $row['commission_amount'] = $commAmt;
+                $row['profit_amount'] = $profitAmt;
+
+                return $row;
+            })
+            ->sortByDesc('gross_billed')
+            ->values();
+
+        $profitTotals = [
+            'bills_count' => (int) $doctorProfitRows->sum('bills_count'),
+            'gross_billed' => round((float) $doctorProfitRows->sum('gross_billed'), 2),
+            'total_discount' => round((float) $doctorProfitRows->sum('total_discount'), 2),
+            'net_billed' => round((float) $doctorProfitRows->sum('net_billed'), 2),
+            'collected' => round((float) $doctorProfitRows->sum('collected'), 2),
+            'due' => round((float) $doctorProfitRows->sum('due'), 2),
+            'base_commission' => round($totalBaseCommission, 2),
+            'commission_amount' => round($totalCommission, 2),
+            'profit_amount' => round($totalProfit, 2),
+        ];
 
         $bills = (clone $filteredBase)
             ->leftJoin('lab_orders as lo', 'lo.bill_id', '=', 'pb.id')
@@ -568,7 +687,7 @@ class BillingController extends Controller
             ->groupBy('bill_id');
 
         // Referrals for bill editing
-        $referrals = ReferringDoctor::where('is_active', true)->orderBy('name')->get();
+        $referrals = $masterDoctors;
 
         return view('lab.billing.daily_summary', [
             'bills' => $bills,
@@ -578,6 +697,11 @@ class BillingController extends Controller
             'toDate' => $toDate,
             'search' => $search,
             'status' => $status,
+            'refDoctor' => $refDoctor,
+            'activeTab' => $activeTab,
+            'refDoctorOptions' => $refDoctorOptions,
+            'doctorProfitRows' => $doctorProfitRows,
+            'profitTotals' => $profitTotals,
             'countAll' => $countAll,
             'countPaid' => $countPaid,
             'countDue' => $countDue,
@@ -585,6 +709,43 @@ class BillingController extends Controller
             'totalCollected' => $totalCollected,
             'totalDue' => $totalDue,
             'referrals' => $referrals,
+        ]);
+    }
+
+    /**
+     * Save/update commission percentage for a referring doctor.
+     */
+    public function updateReferralCommission(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'doctor_name' => ['required', 'string', 'max:150'],
+            'commission_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+        ]);
+
+        $name = trim($validated['doctor_name']);
+        $percent = round((float) $validated['commission_percent'], 2);
+
+        $doctor = ReferringDoctor::whereRaw('LOWER(name) = ?', [strtolower($name)])->first();
+        if (! $doctor) {
+            $doctor = ReferringDoctor::create([
+                'name' => $name,
+                'commission_percent' => $percent,
+                'is_active' => true,
+            ]);
+        } else {
+            $doctor->commission_percent = $percent;
+            $doctor->is_active = true;
+            $doctor->save();
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "Commission updated to {$percent}% for {$doctor->name}.",
+            'doctor' => [
+                'id' => $doctor->id,
+                'name' => $doctor->name,
+                'commission_percent' => (float) $doctor->commission_percent,
+            ],
         ]);
     }
 

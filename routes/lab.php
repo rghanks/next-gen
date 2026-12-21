@@ -34,6 +34,7 @@ Route::prefix('lab')->name('lab.')->group(function () {
         Route::get('billing/receipt/{order}', [BillingController::class, 'receipt'])->name('billing.receipt')->middleware('throttle:60,1');
         Route::get('billing/barcode/{order}', [BillingController::class, 'barcodeLabel'])->name('billing.barcode')->middleware('throttle:60,1');
         Route::get('billing/daily-summary', [BillingController::class, 'dailySummary'])->name('billing.daily-summary');
+        Route::post('billing/referral-commission', [BillingController::class, 'updateReferralCommission'])->name('billing.referral-commission');
         Route::get('billing/{bill}/details', [BillingController::class, 'billDetails'])->name('billing.details');
         Route::post('billing/{bill}/update', [BillingController::class, 'updateBill'])->name('billing.update');
         Route::post('billing/{bill}/save-full', [BillingController::class, 'saveFullBill'])->name('billing.save-full');
@@ -61,6 +62,7 @@ Route::prefix('lab')->name('lab.')->group(function () {
         Route::get('results/{order}/entry', [ResultController::class, 'entry'])->name('results.entry');
         Route::post('results/save', [ResultController::class, 'save'])->name('results.save');
         Route::post('results/toggle-print', [ResultController::class, 'togglePrint'])->name('results.toggle-print');
+        Route::post('results/reorder-parameters', [ResultController::class, 'reorderParameters'])->name('results.reorder-parameters');
         Route::post('results/parameter/update', [ResultController::class, 'updateParameterMeta'])->name('results.parameter.update');
         Route::post('results/parameter/remove', [ResultController::class, 'removeParameter'])->name('results.parameter.remove');
         Route::post('results/acknowledge-critical', [ResultController::class, 'acknowledgeCritical'])->name('results.ack-critical');

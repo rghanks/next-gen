@@ -314,6 +314,12 @@
             // 5. DISCOUNT & PAYMENT SETTLEMENT
             // ════════════════════════════════════════════════════════════════
             $('#discount_percent').on('input', function() {
+                self.discountMode = '%';
+                self.recalculateTotals();
+            });
+
+            $('#discount_amount').on('input', function() {
+                self.discountMode = 'amount';
                 self.recalculateTotals();
             });
 
@@ -593,7 +599,8 @@
         addItem: function(service) {
             const self = this;
 
-            // Expand Lab Package into its component tests with proportional price allocation
+            // Expand Lab Package into its component tests using actual charges;
+            // apply package discount to the overall bill discount instead of item-wise.
             if (service.is_package && Array.isArray(service.components) && service.components.length > 0) {
                 const components = service.components;
                 const pkgPrice = Math.max(0, parseFloat(service.price) || 0);
@@ -614,38 +621,45 @@
                     return;
                 }
 
-                // Allocate exact package price proportionally across components (fallback: equal split)
-                let allocatedSoFar = 0;
+                // Current overall bill discount before adding this package
+                const currentSubtotal = self.cartItems.reduce((sum, item) => sum + item.amount, 0);
+                let currentBillDiscount = 0;
+                if (self.discountMode === 'amount') {
+                    currentBillDiscount = Math.min(Math.max(0, parseFloat($('#discount_amount').val()) || 0), currentSubtotal);
+                } else {
+                    const currentDiscPct = Math.min(100, Math.max(0, parseFloat($('#discount_percent').val()) || 0));
+                    currentBillDiscount = Math.min((currentSubtotal * currentDiscPct) / 100, currentSubtotal);
+                }
+
                 const allocBaseTotal = toAdd.reduce((sum, c) => sum + Math.max(0, parseFloat(c.price) || 0), 0);
-                const targetTotal = (toAdd.length === components.length)
+                const targetPkgPrice = (toAdd.length === components.length)
                     ? pkgPrice
                     : (mrpTotal > 0 ? Math.round(((allocBaseTotal / mrpTotal) * pkgPrice) * 100) / 100 : pkgPrice);
+                const pkgDiscount = Math.max(0, Math.round((allocBaseTotal - targetPkgPrice) * 100) / 100);
 
-                toAdd.forEach(function(comp, idx) {
-                    let charge = 0;
-                    if (idx === toAdd.length - 1) {
-                        charge = Math.max(0, Math.round((targetTotal - allocatedSoFar) * 100) / 100);
-                    } else if (allocBaseTotal > 0) {
-                        const weight = Math.max(0, parseFloat(comp.price) || 0) / allocBaseTotal;
-                        charge = Math.round((targetTotal * weight) * 100) / 100;
-                        allocatedSoFar += charge;
-                    } else {
-                        charge = Math.round((targetTotal / toAdd.length) * 100) / 100;
-                        allocatedSoFar += charge;
-                    }
-
+                // Add each component test at its actual charge with 0 item-wise discount
+                toAdd.forEach(function(comp) {
+                    const actualCharge = Math.max(0, Math.round((parseFloat(comp.price) || 0) * 100) / 100);
                     self.cartItems.push({
                         service_id: comp.id,
                         name: comp.name,
-                        charge: charge,
+                        charge: actualCharge,
                         qty: 1,
                         discount: 0,
-                        amount: charge
+                        amount: actualCharge
                     });
                 });
 
+                // Apply package discount on overall bill
+                if (pkgDiscount > 0) {
+                    const newTotalDiscount = Math.round((currentBillDiscount + pkgDiscount) * 100) / 100;
+                    self.discountMode = 'amount';
+                    $('#discount_amount').val(newTotalDiscount.toFixed(2));
+                }
+
                 const skipNote = skippedCount > 0 ? ` (${skippedCount} already in bill)` : '';
-                window.lisToast(`Added package "${service.name}" — ${toAdd.length} test(s) for ₹${targetTotal.toFixed(2)}${skipNote}`, 'success');
+                const discNote = pkgDiscount > 0 ? `, Bill Disc ₹${pkgDiscount.toFixed(2)}` : '';
+                window.lisToast(`Added package "${service.name}" — ${toAdd.length} test(s), Actual ₹${allocBaseTotal.toFixed(2)}${discNote}${skipNote}`, 'success');
                 self.renderCartTable();
                 self.recalculateTotals();
                 return;
@@ -766,8 +780,18 @@
 
             $('#lbl-subtotal').val('₹' + subtotal.toFixed(2));
 
-            const discPercent = Math.min(100, Math.max(0, parseFloat($('#discount_percent').val()) || 0));
-            const discountAmt = Math.min((subtotal * discPercent) / 100, subtotal);
+            let discountAmt = 0;
+            if (self.discountMode === 'amount') {
+                const rawDiscAmt = Math.max(0, parseFloat($('#discount_amount').val()) || 0);
+                discountAmt = Math.min(rawDiscAmt, subtotal);
+                const discPercent = subtotal > 0 ? (discountAmt / subtotal) * 100 : 0;
+                $('#discount_percent').val(discPercent > 0 ? discPercent.toFixed(2) : '');
+            } else {
+                const discPercent = Math.min(100, Math.max(0, parseFloat($('#discount_percent').val()) || 0));
+                discountAmt = Math.min((subtotal * discPercent) / 100, subtotal);
+                $('#discount_amount').val(discountAmt > 0 ? discountAmt.toFixed(2) : '');
+            }
+
             const netPayable = Math.max(0, subtotal - discountAmt);
 
             $('#lbl-total').val('₹' + netPayable.toFixed(2));
@@ -962,6 +986,8 @@
             $('#patient_id').val('');
             $('#remarks').val('');
             $('#discount_percent').val('');
+            $('#discount_amount').val('');
+            this.discountMode = '%';
             $('#custom_sample_no').val('');
             this.refreshNextSampleNo();
 
@@ -1084,8 +1110,8 @@
                     };
                 }),
                 bill_discount: discountAmt,
-                bill_discount_per: parseFloat($('#discount_percent').val()) || 0,
-                discount_reason: (parseFloat($('#discount_percent').val()) || 0) > 0 ? ((parseFloat($('#discount_percent').val()) || 0) + '% Discount') : null,
+                bill_discount_per: subtotalVal > 0 ? Math.round((discountAmt / subtotalVal) * 10000) / 100 : 0,
+                discount_reason: discountAmt > 0 ? (self.discountMode === 'amount' ? ('₹' + discountAmt.toFixed(2) + ' Discount') : ((parseFloat($('#discount_percent').val()) || 0) + '% Discount')) : null,
                 payments: payments
             };
 

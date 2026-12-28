@@ -259,7 +259,7 @@
                             <label for="discount_percent">Discount (%)</label>
                             <div class="input-group" style="max-width: 120px;">
                                 <input type="number"
-                                       step="0.5"
+                                       step="0.01"
                                        min="0"
                                        max="100"
                                        class="form-control payment-input-editable text-end"
@@ -268,6 +268,22 @@
                                        value=""
                                        style="height: 32px; font-size: 13px;">
                                 <span class="input-group-text bg-light text-muted px-2" style="font-size: 12px; height: 32px; border-color: var(--brand-border);">%</span>
+                            </div>
+                        </div>
+
+                        <!-- Final Discount (₹) -->
+                        <div class="payment-row">
+                            <label for="discount_amount">Discount (₹)</label>
+                            <div class="input-group" style="max-width: 120px;">
+                                <span class="input-group-text bg-light text-muted px-2" style="font-size: 12px; height: 32px; border-color: var(--brand-border);">₹</span>
+                                <input type="number"
+                                       step="0.01"
+                                       min="0"
+                                       class="form-control payment-input-editable text-end"
+                                       id="discount_amount"
+                                       placeholder="0.00"
+                                       value=""
+                                       style="height: 32px; font-size: 13px;">
                             </div>
                         </div>
 

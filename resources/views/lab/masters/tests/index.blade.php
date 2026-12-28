@@ -172,6 +172,35 @@
         white-space: nowrap;
     }
 
+    .badge-test-package {
+        background-color: #ecfdf5;
+        color: #047857;
+        border: 1px solid #a7f3d0;
+        font-weight: 700;
+        font-size: 10.5px;
+        padding: 2px 7px;
+        border-radius: 4px;
+        white-space: nowrap;
+    }
+
+    .pkg-search-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 10px;
+        border-bottom: 1px solid #f1f5f9;
+        cursor: pointer;
+        font-size: 12px;
+        transition: background-color 0.12s ease;
+    }
+    .pkg-search-item:hover {
+        background-color: #e0f2fe;
+    }
+    .pkg-search-item.is-selected {
+        background-color: #ecfdf5;
+        color: #065f46;
+    }
+
     /* Status Toggle Button */
     .btn-toggle-status {
         font-size: 10.5px;
@@ -362,6 +391,9 @@
         </div>
 
         <div class="d-flex align-items-center gap-2">
+            <button type="button" id="btn-open-create-package" class="btn btn-sm text-white fw-semibold shadow-sm" style="background-color: #0d9488; border-color: #0f766e; font-size: 11.5px; padding: 4px 12px;">
+                <i class="uil uil-box me-1"></i> Create Package
+            </button>
             <a href="{{ route('lab.masters.tests.create') }}" class="btn btn-sm btn-success text-white fw-semibold shadow-sm" style="background-color: #16a34a; border-color: #15803d; font-size: 11.5px; padding: 4px 12px;">
                 <i class="uil uil-plus-circle me-1"></i> Add New Test / Group
                 <span class="badge bg-white text-success ms-1" style="font-size: 9.5px; vertical-align: middle;">Alt+N</span>
@@ -396,6 +428,12 @@
                     <i class="uil uil-layers"></i>
                     <span>Group Panels</span>
                     <span class="pill-badge">{{ $counts['group'] }}</span>
+                </a>
+                <a href="{{ route('lab.masters.tests.index', ['tab' => 'packages', 'q' => $search, 'department' => $department]) }}"
+                   class="filter-tab-pill {{ $tab === 'packages' ? 'active' : '' }}">
+                    <i class="uil uil-box text-success"></i>
+                    <span>Packages</span>
+                    <span class="pill-badge">{{ $counts['packages'] ?? 0 }}</span>
                 </a>
                 <a href="{{ route('lab.masters.tests.index', ['tab' => 'active', 'q' => $search, 'department' => $department]) }}"
                    class="filter-tab-pill {{ $tab === 'active' ? 'active' : '' }}">
@@ -518,7 +556,20 @@
 
                         <!-- 4. Type -->
                         <td style="text-align: center;">
-                            @if($t->is_group)
+                            @if($t->flag === 'lab_package')
+                                @php
+                                    $pkgComps = $packageComponentsMap[$t->id] ?? [];
+                                    $pkgMrp = array_sum(array_column($pkgComps, 'price'));
+                                @endphp
+                                <span class="badge-test-package" title="Health package containing {{ count($pkgComps) }} billed tests">
+                                    <i class="uil uil-box me-1"></i>Package ({{ count($pkgComps) }} tests)
+                                </span>
+                                @if($pkgMrp > 0 && $priceVal !== null && (float)$priceVal < $pkgMrp)
+                                    <div class="mt-1 text-success fw-semibold" style="font-size: 9.5px;">
+                                        MRP ₹{{ number_format($pkgMrp, 0) }} • Save ₹{{ number_format($pkgMrp - (float)$priceVal, 0) }}
+                                    </div>
+                                @endif
+                            @elseif($t->is_group)
                                 <span class="badge-test-group" title="Group Profile composed of multiple component tests">
                                     <i class="uil uil-layers me-1"></i>Profile ({{ $t->group_tests_count }} tests)
                                 </span>
@@ -595,9 +646,30 @@
 
                         <!-- 10. Actions -->
                         <td style="text-align: center;" class="text-nowrap">
-                            <a href="{{ route('lab.masters.tests.edit', $t->id) }}" class="btn-configure" title="Configure test parameters, formulas, and pricing">
-                                <i class="uil uil-sliders-v-alt"></i> Configure
-                            </a>
+                            @if($t->flag === 'lab_package')
+                                @php
+                                    $pkgPayload = [
+                                        'id' => $t->id,
+                                        'name' => $t->service,
+                                        'short_code' => $t->short_code ?? '',
+                                        'department' => $deptName,
+                                        'price' => $priceVal !== null ? (float) $priceVal : 0,
+                                        'active' => (bool) $t->active,
+                                        'components' => $packageComponentsMap[$t->id] ?? [],
+                                    ];
+                                @endphp
+                                <button type="button"
+                                        class="btn-configure border-0 btn-edit-package"
+                                        style="background-color: #0d9488;"
+                                        data-package="{{ json_encode($pkgPayload) }}"
+                                        title="Edit package tests and price">
+                                    <i class="uil uil-edit"></i> Edit Package
+                                </button>
+                            @else
+                                <a href="{{ route('lab.masters.tests.edit', $t->id) }}" class="btn-configure" title="Configure test parameters, formulas, and pricing">
+                                    <i class="uil uil-sliders-v-alt"></i> Configure
+                                </a>
+                            @endif
                             <form method="POST" action="{{ route('lab.masters.tests.clone', $t->id) }}" class="d-inline m-0" onsubmit="return confirm('Duplicate {{ addslashes($t->service) }}?');">
                                 @csrf
                                 <button type="submit" class="btn btn-sm btn-outline-secondary ms-1" style="font-size: 10.5px; padding: 3px 7px;" title="Clone / Duplicate Test">
@@ -634,6 +706,107 @@
         </div>
     </div>
 
+</div>
+
+{{-- ══════════════════════════════════════════════════════════════ --}}
+{{-- 5. CREATE / EDIT PACKAGE MODAL                                 --}}
+{{-- ══════════════════════════════════════════════════════════════ --}}
+<div class="modal fade" id="packageModal" tabindex="-1" aria-labelledby="packageModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header py-2 px-3 text-white" style="background-color: #0f766e;">
+                <h6 class="modal-title fw-bold mb-0" id="packageModalLabel">
+                    <i class="uil uil-box me-1"></i> <span id="pkg-modal-title">Create New Lab Package</span>
+                </h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="form-package" class="m-0">
+                <input type="hidden" id="pkg_id" value="">
+                <div class="modal-body p-3">
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-5">
+                            <label class="form-label fw-semibold small mb-1">Package Name <span class="text-danger">*</span></label>
+                            <input type="text" id="pkg_name" class="form-control form-control-sm" placeholder="e.g., Full Body Checkup" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold small mb-1">Short Code</label>
+                            <input type="text" id="pkg_short_code" class="form-control form-control-sm" placeholder="e.g., FBC-PKG">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-semibold small mb-1">Package Price (₹) <span class="text-danger">*</span></label>
+                            <input type="number" step="0.01" min="0" id="pkg_price" class="form-control form-control-sm fw-bold text-end" placeholder="0.00" required>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-semibold small mb-1">Status</label>
+                            <select id="pkg_active" class="form-select form-select-sm">
+                                <option value="1">Active</option>
+                                <option value="0">Inactive</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row g-3">
+                        {{-- Left: Search & Pick Tests --}}
+                        <div class="col-md-6">
+                            <div class="border rounded bg-white">
+                                <div class="p-2 border-bottom bg-light">
+                                    <div class="fw-semibold small text-dark mb-1">
+                                        <i class="uil uil-search me-1 text-primary"></i>Select Tests to Include
+                                    </div>
+                                    <input type="text" id="pkg_test_search" class="form-control form-control-sm" placeholder="Search test or panel name / code...">
+                                </div>
+                                <div id="pkg_search_results" style="max-height: 260px; overflow-y: auto;">
+                                    <div class="text-muted small text-center py-4">Type or wait to load available tests...</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Right: Selected Tests & Price Summary --}}
+                        <div class="col-md-6">
+                            <div class="border rounded bg-white d-flex flex-column h-100">
+                                <div class="p-2 border-bottom bg-light d-flex justify-content-between align-items-center">
+                                    <span class="fw-semibold small text-dark">
+                                        <i class="uil uil-list-ul me-1 text-success"></i>Included Tests (<span id="pkg_selected_count">0</span>)
+                                    </span>
+                                    <button type="button" id="pkg_use_mrp_btn" class="btn btn-link btn-sm p-0 text-decoration-none" style="font-size: 11px;">
+                                        Set price = MRP
+                                    </button>
+                                </div>
+                                <div id="pkg_selected_list" class="flex-grow-1" style="max-height: 205px; overflow-y: auto;">
+                                    <div class="text-muted small text-center py-4">No tests selected yet. Click tests on the left to add.</div>
+                                </div>
+                                <div class="p-2 border-top bg-light small">
+                                    <div class="d-flex justify-content-between">
+                                        <span class="text-muted">Individual Tests MRP:</span>
+                                        <strong id="pkg_mrp_total">₹0.00</strong>
+                                    </div>
+                                    <div class="d-flex justify-content-between">
+                                        <span class="text-muted">Package Price:</span>
+                                        <strong class="text-primary" id="pkg_price_preview">₹0.00</strong>
+                                    </div>
+                                    <div class="d-flex justify-content-between border-top mt-1 pt-1">
+                                        <span class="text-muted">Patient Savings:</span>
+                                        <strong id="pkg_savings_preview" class="text-success">₹0.00 (0%)</strong>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="alert alert-info py-2 px-3 small mt-3 mb-0">
+                        <i class="uil uil-info-circle me-1"></i>
+                        When this package is billed in <strong>Billing Desk</strong>, all included tests are automatically added to the bill and their charges are proportionally allocated to match the exact <strong>Package Price</strong>.
+                    </div>
+                </div>
+                <div class="modal-footer py-2 px-3 bg-light">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" id="btn-save-package" class="btn btn-sm text-white fw-semibold px-3" style="background-color: #0d9488; border-color: #0f766e;">
+                        <i class="uil uil-check-circle me-1"></i> Save Package
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
 </div>
 @endsection
 
@@ -810,6 +983,249 @@
                 e.preventDefault();
                 $('#catalog-search-input').focus().select();
             }
+        });
+
+        // 4. Create / Edit Package Modal
+        const pkgStoreUrl = "{{ route('lab.masters.tests.store') }}";
+        const pkgUpdateUrlTemplate = "{{ route('lab.masters.tests.update', 999999) }}";
+        const pkgSearchTestsUrl = "{{ route('lab.api.masters.search-tests') }}";
+        const packagesTabUrl = "{{ route('lab.masters.tests.index', ['tab' => 'packages']) }}";
+        let pkgSelectedTests = [];
+        let pkgSearchTimer = null;
+
+        function getPkgModal() {
+            const el = document.getElementById('packageModal');
+            return (typeof bootstrap !== 'undefined' && bootstrap.Modal)
+                ? bootstrap.Modal.getOrCreateInstance(el)
+                : null;
+        }
+
+        function escapePkgHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function updatePkgSummary() {
+            const mrp = pkgSelectedTests.reduce((sum, t) => sum + (parseFloat(t.price) || 0), 0);
+            const pkgPrice = Math.max(0, parseFloat($('#pkg_price').val()) || 0);
+            const savings = mrp - pkgPrice;
+            const pct = mrp > 0 ? ((savings / mrp) * 100) : 0;
+
+            $('#pkg_selected_count').text(pkgSelectedTests.length);
+            $('#pkg_mrp_total').text('₹' + mrp.toFixed(2));
+            $('#pkg_price_preview').text('₹' + pkgPrice.toFixed(2));
+
+            if (savings > 0.005) {
+                $('#pkg_savings_preview').removeClass('text-danger text-muted').addClass('text-success')
+                    .text(`₹${savings.toFixed(2)} (${pct.toFixed(1)}%)`);
+            } else if (savings < -0.005) {
+                $('#pkg_savings_preview').removeClass('text-success text-muted').addClass('text-danger')
+                    .text(`+₹${Math.abs(savings).toFixed(2)} above MRP`);
+            } else {
+                $('#pkg_savings_preview').removeClass('text-success text-danger').addClass('text-muted')
+                    .text('₹0.00 (0%)');
+            }
+        }
+
+        function renderPkgSelectedList() {
+            const box = $('#pkg_selected_list').empty();
+            if (!pkgSelectedTests.length) {
+                box.html('<div class="text-muted small text-center py-4">No tests selected yet. Click tests on the left to add.</div>');
+                updatePkgSummary();
+                return;
+            }
+
+            pkgSelectedTests.forEach((t, idx) => {
+                const row = $(`
+                    <div class="d-flex align-items-center justify-content-between px-2 py-1 border-bottom small">
+                        <div class="text-truncate me-2">
+                            <span class="text-muted me-1">${idx + 1}.</span>
+                            <span class="fw-semibold text-dark">${escapePkgHtml(t.service)}</span>
+                            ${t.short_code ? `<span class="text-muted">(${escapePkgHtml(t.short_code)})</span>` : ''}
+                        </div>
+                        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                            <span class="text-muted">₹${(parseFloat(t.price) || 0).toFixed(2)}</span>
+                            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 btn-remove-pkg-test" data-id="${t.id}" title="Remove">
+                                <i class="uil uil-times"></i>
+                            </button>
+                        </div>
+                    </div>
+                `);
+                box.append(row);
+            });
+
+            updatePkgSummary();
+        }
+
+        function loadPkgAvailableTests(q) {
+            const box = $('#pkg_search_results');
+            $.get(pkgSearchTestsUrl, { q: q || '', for_package: 1 }, function(items) {
+                box.empty();
+                if (!items || !items.length) {
+                    box.html('<div class="text-muted small text-center py-4">No matching tests found.</div>');
+                    return;
+                }
+                const selectedIds = new Set(pkgSelectedTests.map(t => parseInt(t.id)));
+                items.forEach(t => {
+                    const isSel = selectedIds.has(parseInt(t.id));
+                    const row = $(`
+                        <div class="pkg-search-item ${isSel ? 'is-selected' : ''}" data-id="${t.id}">
+                            <div class="text-truncate me-2">
+                                <span class="fw-semibold">${escapePkgHtml(t.service)}</span>
+                                ${t.short_code ? `<span class="text-muted">(${escapePkgHtml(t.short_code)})</span>` : ''}
+                                ${t.is_group ? `<span class="badge bg-purple-subtle text-primary border ms-1" style="font-size: 9px;">Panel</span>` : ''}
+                            </div>
+                            <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                                <span class="fw-semibold">₹${(parseFloat(t.price) || 0).toFixed(0)}</span>
+                                <i class="uil ${isSel ? 'uil-check-circle text-success' : 'uil-plus-circle text-primary'}"></i>
+                            </div>
+                        </div>
+                    `);
+                    row.data('test', t);
+                    box.append(row);
+                });
+            }).fail(function() {
+                box.html('<div class="text-danger small text-center py-4">Failed to load tests.</div>');
+            });
+        }
+
+        $('#btn-open-create-package').on('click', function() {
+            $('#pkg_id').val('');
+            $('#pkg-modal-title').text('Create New Lab Package');
+            $('#pkg_name').val('');
+            $('#pkg_short_code').val('');
+            $('#pkg_price').val('');
+            $('#pkg_active').val('1');
+            $('#pkg_test_search').val('');
+            pkgSelectedTests = [];
+            renderPkgSelectedList();
+            loadPkgAvailableTests('');
+            const modal = getPkgModal();
+            if (modal) modal.show();
+            setTimeout(() => $('#pkg_name').focus(), 250);
+        });
+
+        $(document).on('click', '.btn-edit-package', function() {
+            const pkg = $(this).data('package');
+            if (!pkg) return;
+
+            $('#pkg_id').val(pkg.id);
+            $('#pkg-modal-title').text('Edit Lab Package');
+            $('#pkg_name').val(pkg.name || '');
+            $('#pkg_short_code').val(pkg.short_code || '');
+            $('#pkg_price').val(pkg.price !== undefined ? parseFloat(pkg.price) : '');
+            $('#pkg_active').val(pkg.active ? '1' : '0');
+            $('#pkg_test_search').val('');
+            pkgSelectedTests = Array.isArray(pkg.components) ? pkg.components.slice() : [];
+            renderPkgSelectedList();
+            loadPkgAvailableTests('');
+            const modal = getPkgModal();
+            if (modal) modal.show();
+        });
+
+        $('#pkg_test_search').on('input', function() {
+            const q = $(this).val().trim();
+            clearTimeout(pkgSearchTimer);
+            pkgSearchTimer = setTimeout(() => loadPkgAvailableTests(q), 180);
+        });
+
+        $(document).on('click', '.pkg-search-item', function() {
+            const t = $(this).data('test');
+            if (!t) return;
+            const id = parseInt(t.id);
+            const idx = pkgSelectedTests.findIndex(x => parseInt(x.id) === id);
+            if (idx >= 0) {
+                pkgSelectedTests.splice(idx, 1);
+            } else {
+                pkgSelectedTests.push(t);
+            }
+            renderPkgSelectedList();
+            loadPkgAvailableTests($('#pkg_test_search').val().trim());
+        });
+
+        $(document).on('click', '.btn-remove-pkg-test', function() {
+            const id = parseInt($(this).data('id'));
+            pkgSelectedTests = pkgSelectedTests.filter(x => parseInt(x.id) !== id);
+            renderPkgSelectedList();
+            loadPkgAvailableTests($('#pkg_test_search').val().trim());
+        });
+
+        $('#pkg_price').on('input', updatePkgSummary);
+
+        $('#pkg_use_mrp_btn').on('click', function() {
+            const mrp = pkgSelectedTests.reduce((sum, t) => sum + (parseFloat(t.price) || 0), 0);
+            $('#pkg_price').val(mrp.toFixed(2));
+            updatePkgSummary();
+        });
+
+        $('#form-package').on('submit', function(e) {
+            e.preventDefault();
+            const pkgId = $('#pkg_id').val();
+            const name = $('#pkg_name').val().trim();
+            const shortCode = $('#pkg_short_code').val().trim();
+            const price = parseFloat($('#pkg_price').val());
+            const active = parseInt($('#pkg_active').val());
+
+            if (!name) {
+                alert('Please enter a package name.');
+                return;
+            }
+            if (!pkgSelectedTests.length) {
+                alert('Please select at least one test for the package.');
+                return;
+            }
+            if (isNaN(price) || price < 0) {
+                alert('Please enter a valid package price.');
+                return;
+            }
+
+            const btn = $('#btn-save-package').prop('disabled', true).html('<i class="uil uil-spinner uil-spin me-1"></i> Saving...');
+            const url = pkgId ? pkgUpdateUrlTemplate.replace('999999', pkgId) : pkgStoreUrl;
+
+            $.ajax({
+                url: url,
+                type: 'POST',
+                contentType: 'application/json',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content'),
+                },
+                data: JSON.stringify({
+                    name: name,
+                    short_code: shortCode || null,
+                    department: 'Packages',
+                    is_package: true,
+                    is_group: true,
+                    sync_components: true,
+                    base_charge: price,
+                    active: active,
+                    component_ids: pkgSelectedTests.map(t => parseInt(t.id)),
+                }),
+                success: function(res) {
+                    btn.prop('disabled', false).html('<i class="uil uil-check-circle me-1"></i> Save Package');
+                    if (window.lisToast) {
+                        window.lisToast(res.message || 'Package saved successfully.', 'success');
+                    }
+                    const modal = getPkgModal();
+                    if (modal) modal.hide();
+                    window.location.href = packagesTabUrl;
+                },
+                error: function(xhr) {
+                    btn.prop('disabled', false).html('<i class="uil uil-check-circle me-1"></i> Save Package');
+                    let msg = 'Failed to save package.';
+                    if (xhr.responseJSON && xhr.responseJSON.message) {
+                        msg = xhr.responseJSON.message;
+                    }
+                    if (window.lisToast) {
+                        window.lisToast(msg, 'danger');
+                    } else {
+                        alert(msg);
+                    }
+                }
+            });
         });
     });
 })(jQuery);

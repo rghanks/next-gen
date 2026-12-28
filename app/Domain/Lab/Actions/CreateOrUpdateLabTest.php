@@ -25,7 +25,14 @@ class CreateOrUpdateLabTest
             $isCreate = $test === null;
             $service = $test ?? new HospitalService;
 
-            if (! empty($data['service_status'])) {
+            $isPackage = array_key_exists('is_package', $data)
+                ? (bool) $data['is_package']
+                : (($data['flag'] ?? null) === 'lab_package' || (! $isCreate && $service->flag === 'lab_package'));
+
+            if ($isPackage) {
+                $isGroup = true;
+                $isSubgroup = false;
+            } elseif (! empty($data['service_status'])) {
                 $isGroup = $data['service_status'] === 'group';
                 $isSubgroup = $data['service_status'] === 'subgroup';
             } else {
@@ -103,7 +110,7 @@ class CreateOrUpdateLabTest
             $service->comment = (string) ($data['comment'] ?? ($service->comment ?? ''));
             $service->brief_des = (string) ($data['brief_des'] ?? ($service->brief_des ?? ''));
             $service->category_id = 9;
-            $service->flag = $isGroup ? 'lab_package' : 'test';
+            $service->flag = $isPackage ? 'lab_package' : 'test';
             $service->sub_flag = 'lab';
             $service->is_group = $isGroup;
             $service->is_subgroup = $isSubgroup;

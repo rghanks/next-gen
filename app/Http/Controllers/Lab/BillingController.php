@@ -19,6 +19,7 @@ use App\Http\Resources\Lab\LabOrderResource;
 use App\Models\Legacy\BillingPaymentType;
 use App\Models\Legacy\HospitalPrintSetting;
 use App\Models\Legacy\HospitalService;
+use App\Models\Legacy\InvestigationGroupTestIndex;
 use App\Models\Legacy\LabInvestigation;
 use App\Models\Legacy\Patient;
 use App\Models\Legacy\PatientBilling;
@@ -54,9 +55,9 @@ class BillingController extends Controller
         $popularOrder; //= implode(',', $popularIds);
 
         $services = HospitalService::query()
-            ->whereIn('flag', ['test'])
+            ->whereIn('flag', ['test', 'lab_package'])
             ->where('active', 1)
-           // ->orderByRaw("CASE WHEN id IN ({$popularOrder}) THEN 0 ELSE 1 END")
+            ->orderByRaw("CASE WHEN flag = 'lab_package' THEN 0 ELSE 1 END")
             ->orderBy('service')
             ->limit(100)
             ->get();
@@ -65,18 +66,28 @@ class BillingController extends Controller
 
         $initialServices = [];
         foreach ($services as $srv) {
+            $isPackage = $srv->flag === 'lab_package';
             $isOutsource = str_contains(strtolower($srv->service), 'outsource')
                 || str_contains(strtolower($srv->service), 'pus culture')
                 || str_contains(strtolower($srv->service), 'sputum for afb');
 
-            $initialServices[] = [
+            $item = [
                 'id' => $srv->id,
                 'name' => $srv->service,
                 'short_code' => $srv->short_code,
                 'is_group' => (bool) $srv->is_group,
+                'is_package' => $isPackage,
                 'price' => $priceMap[$srv->id] ?? 0.00,
                 'is_outsource' => $isOutsource,
             ];
+
+            if ($isPackage) {
+                $pkgComponents = $this->getDirectPackageComponents((int) $srv->id, 'general');
+                $item['components_count'] = count($pkgComponents);
+                $item['components'] = $pkgComponents;
+            }
+
+            $initialServices[] = $item;
         }
 
         // Default to clean blank slate for billing desk
@@ -170,25 +181,82 @@ class BillingController extends Controller
 
         $results = [];
         foreach ($services as $srv) {
-            $components = $this->priceResolver->expandComponents($srv->id);
+            $isPackage = $srv->flag === 'lab_package';
             $price = $this->priceResolver->resolve($srv->id, $payerCategory);
             $isOutsource = str_contains(strtolower($srv->service), 'outsource')
                 || str_contains(strtolower($srv->service), 'pus culture')
                 || str_contains(strtolower($srv->service), 'sputum for afb');
 
-            $results[] = [
-                'id' => $srv->id,
-                'name' => $srv->service,
-                'short_code' => $srv->short_code,
-                'is_group' => (bool) $srv->is_group,
-                'price' => $price,
-                'is_outsource' => $isOutsource,
-                'components_count' => count($components),
-                'component_names' => array_map(fn ($c) => $c->service, $components),
-            ];
+            if ($isPackage) {
+                $pkgComponents = $this->getDirectPackageComponents((int) $srv->id, $payerCategory);
+                $results[] = [
+                    'id' => $srv->id,
+                    'name' => $srv->service,
+                    'short_code' => $srv->short_code,
+                    'is_group' => (bool) $srv->is_group,
+                    'is_package' => true,
+                    'price' => $price,
+                    'is_outsource' => $isOutsource,
+                    'components_count' => count($pkgComponents),
+                    'component_names' => array_map(fn ($c) => $c['name'], $pkgComponents),
+                    'components' => $pkgComponents,
+                ];
+            } else {
+                $components = $this->priceResolver->expandComponents($srv->id);
+                $results[] = [
+                    'id' => $srv->id,
+                    'name' => $srv->service,
+                    'short_code' => $srv->short_code,
+                    'is_group' => (bool) $srv->is_group,
+                    'is_package' => false,
+                    'price' => $price,
+                    'is_outsource' => $isOutsource,
+                    'components_count' => count($components),
+                    'component_names' => array_map(fn ($c) => $c->service, $components),
+                ];
+            }
         }
 
         return response()->json($results);
+    }
+
+    /**
+     * Get direct active tests/panels assigned to a lab package with resolved prices.
+     *
+     * @return list<array{id: int, name: string, short_code: ?string, price: float, is_group: bool, is_outsource: bool}>
+     */
+    protected function getDirectPackageComponents(int $packageId, string $payerCategory = 'general'): array
+    {
+        $links = InvestigationGroupTestIndex::with('test')
+            ->where('group_id', $packageId)
+            ->where('is_active', 1)
+            ->orderBy('sequence_no')
+            ->get();
+
+        $childServices = $links->pluck('test')->filter()->values();
+        if ($childServices->isEmpty()) {
+            return [];
+        }
+
+        $priceMap = $this->priceResolver->resolveBatch($childServices, $payerCategory);
+        $components = [];
+
+        foreach ($childServices as $child) {
+            $isOutsource = str_contains(strtolower($child->service), 'outsource')
+                || str_contains(strtolower($child->service), 'pus culture')
+                || str_contains(strtolower($child->service), 'sputum for afb');
+
+            $components[] = [
+                'id' => (int) $child->id,
+                'name' => (string) $child->service,
+                'short_code' => $child->short_code,
+                'price' => round((float) ($priceMap[$child->id] ?? 0.0), 2),
+                'is_group' => (bool) $child->is_group,
+                'is_outsource' => $isOutsource,
+            ];
+        }
+
+        return $components;
     }
 
     /**

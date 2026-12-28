@@ -11,6 +11,7 @@ use App\Domain\Lab\Models\LabParameter;
 use App\Domain\Lab\Models\LabPriceList;
 use App\Domain\Lab\Models\LabPriceListItem;
 use App\Domain\Lab\Models\LabReferenceRange;
+use App\Domain\Lab\Services\PriceResolver;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Lab\CreateTestRequest;
 use App\Http\Requests\Lab\UpdateTestRequest;
@@ -28,7 +29,8 @@ class TestMasterController extends Controller
     public function __construct(
         protected CreateOrUpdateLabTest $createOrUpdateTest,
         protected SaveTestParametersAndRanges $saveParametersAndRanges,
-        protected SaveTestPricing $savePricingAction
+        protected SaveTestPricing $savePricingAction,
+        protected PriceResolver $priceResolver
     ) {}
 
     protected function ensureAdmin(Request $request): void
@@ -55,9 +57,11 @@ class TestMasterController extends Controller
             ->latest('id');
 
         if ($tab === 'single') {
-            $query->where('is_group', 0);
+            $query->where('flag', 'test')->where('is_group', 0);
         } elseif ($tab === 'group') {
-            $query->where('is_group', 1);
+            $query->where('flag', 'test')->where('is_group', 1);
+        } elseif ($tab === 'packages') {
+            $query->where('flag', 'lab_package');
         } elseif ($tab === 'active') {
             $query->where('active', 1);
         } elseif ($tab === 'inactive') {
@@ -103,13 +107,40 @@ class TestMasterController extends Controller
         // Summary counts for filter pill counters
         $counts = [
             'total' => HospitalService::whereIn('flag', ['test', 'lab_package'])->count(),
-            'single' => HospitalService::whereIn('flag', ['test', 'lab_package'])->where('is_group', 0)->count(),
-            'group' => HospitalService::whereIn('flag', ['test', 'lab_package'])->where('is_group', 1)->count(),
+            'single' => HospitalService::where('flag', 'test')->where('is_group', 0)->count(),
+            'group' => HospitalService::where('flag', 'test')->where('is_group', 1)->count(),
+            'packages' => HospitalService::where('flag', 'lab_package')->count(),
             'active' => HospitalService::whereIn('flag', ['test', 'lab_package'])->where('active', 1)->count(),
             'inactive' => HospitalService::whereIn('flag', ['test', 'lab_package'])->where('active', 0)->count(),
-            'missing_range' => HospitalService::whereIn('flag', ['test', 'lab_package'])->where('is_group', 0)->whereDoesntHave('labParameters.referenceRanges')->count(),
+            'missing_range' => HospitalService::where('flag', 'test')->where('is_group', 0)->whereDoesntHave('labParameters.referenceRanges')->count(),
             'outsource' => HospitalService::whereIn('flag', ['test', 'lab_package'])->where('group_attributes', 'like', '%"is_outsource":true%')->count(),
         ];
+
+        $packageComponentsMap = [];
+        $packageIds = $tests->getCollection()->where('flag', 'lab_package')->pluck('id')->all();
+        if (! empty($packageIds)) {
+            $links = InvestigationGroupTestIndex::with('test')
+                ->whereIn('group_id', $packageIds)
+                ->where('is_active', 1)
+                ->orderBy('sequence_no')
+                ->get();
+
+            $childServices = $links->pluck('test')->filter()->unique('id')->values();
+            $childPrices = $this->priceResolver->resolveBatch($childServices, 'general');
+
+            foreach ($links as $link) {
+                if (! $link->test) {
+                    continue;
+                }
+                $packageComponentsMap[$link->group_id][] = [
+                    'id' => (int) $link->test->id,
+                    'service' => (string) $link->test->service,
+                    'short_code' => (string) ($link->test->short_code ?? ''),
+                    'is_group' => (bool) $link->test->is_group,
+                    'price' => (float) ($childPrices[$link->test->id] ?? 0.0),
+                ];
+            }
+        }
 
         return view('lab.masters.tests.index', [
             'tests' => $tests,
@@ -118,6 +149,7 @@ class TestMasterController extends Controller
             'department' => $department,
             'departments' => $departments,
             'counts' => $counts,
+            'packageComponentsMap' => $packageComponentsMap,
         ]);
     }
 
@@ -527,25 +559,53 @@ class TestMasterController extends Controller
     }
 
     /**
-     * Search available tests for group inclusion autocomplete.
+     * Search available tests for group/package inclusion autocomplete.
      */
     public function searchAvailableTests(Request $request): JsonResponse
     {
         $q = trim((string) $request->input('q', ''));
-        if (strlen($q) < 1) {
+        $forPackage = $request->boolean('for_package');
+
+        if (! $forPackage && strlen($q) < 1) {
             return response()->json([]);
         }
 
-        $tests = HospitalService::where('flag', 'test')
-            ->where('is_group', 0)
-            ->where('active', 1)
-            ->where(function ($query) use ($q) {
-                $query->where('service', 'like', "%{$q}%")
-                    ->orWhere('short_code', 'like', "%{$q}%");
-            })
-            ->limit(20)
-            ->get(['id', 'service', 'short_code']);
+        $query = HospitalService::where('flag', 'test')
+            ->where('active', 1);
 
-        return response()->json($tests);
+        if (! $forPackage) {
+            $query->where('is_group', 0);
+        }
+
+        if ($q !== '') {
+            $query->where(function ($sub) use ($q) {
+                $sub->where('service', 'like', "%{$q}%")
+                    ->orWhere('short_code', 'like', "%{$q}%");
+            });
+        }
+
+        $tests = $query->orderBy('service')
+            ->limit($forPackage ? 50 : 20)
+            ->get(['id', 'service', 'short_code', 'is_group', 'input_attributes']);
+
+        if ($forPackage) {
+            $prices = $this->priceResolver->resolveBatch($tests, 'general');
+
+            return response()->json($tests->map(function ($t) use ($prices) {
+                return [
+                    'id' => (int) $t->id,
+                    'service' => (string) $t->service,
+                    'short_code' => (string) ($t->short_code ?? ''),
+                    'is_group' => (bool) $t->is_group,
+                    'price' => round((float) ($prices[$t->id] ?? 0.0), 2),
+                ];
+            })->values());
+        }
+
+        return response()->json($tests->map(fn ($t) => [
+            'id' => (int) $t->id,
+            'service' => (string) $t->service,
+            'short_code' => (string) ($t->short_code ?? ''),
+        ])->values());
     }
 }

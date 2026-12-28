@@ -575,6 +575,10 @@
 
                 let content = `<span>${displayTitle}</span>`;
                 content += `<div class="d-flex align-items-center gap-2">`;
+                if (item.is_package) {
+                    const countLabel = item.components_count ? ` (${item.components_count} tests)` : '';
+                    content += `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 10px; font-weight: 700;">Package${countLabel}</span>`;
+                }
                 if (item.is_outsource) {
                     content += `<span class="badge-outsource">Outsource</span>`;
                 }
@@ -588,6 +592,65 @@
 
         addItem: function(service) {
             const self = this;
+
+            // Expand Lab Package into its component tests with proportional price allocation
+            if (service.is_package && Array.isArray(service.components) && service.components.length > 0) {
+                const components = service.components;
+                const pkgPrice = Math.max(0, parseFloat(service.price) || 0);
+                const mrpTotal = components.reduce((sum, c) => sum + Math.max(0, parseFloat(c.price) || 0), 0);
+                const toAdd = [];
+                let skippedCount = 0;
+
+                components.forEach(function(comp) {
+                    if (self.cartItems.some(i => i.service_id === comp.id)) {
+                        skippedCount++;
+                    } else {
+                        toAdd.push(comp);
+                    }
+                });
+
+                if (toAdd.length === 0) {
+                    window.lisToast(`All tests in package "${service.name}" are already in the bill.`, 'info');
+                    return;
+                }
+
+                // Allocate exact package price proportionally across components (fallback: equal split)
+                let allocatedSoFar = 0;
+                const allocBaseTotal = toAdd.reduce((sum, c) => sum + Math.max(0, parseFloat(c.price) || 0), 0);
+                const targetTotal = (toAdd.length === components.length)
+                    ? pkgPrice
+                    : (mrpTotal > 0 ? Math.round(((allocBaseTotal / mrpTotal) * pkgPrice) * 100) / 100 : pkgPrice);
+
+                toAdd.forEach(function(comp, idx) {
+                    let charge = 0;
+                    if (idx === toAdd.length - 1) {
+                        charge = Math.max(0, Math.round((targetTotal - allocatedSoFar) * 100) / 100);
+                    } else if (allocBaseTotal > 0) {
+                        const weight = Math.max(0, parseFloat(comp.price) || 0) / allocBaseTotal;
+                        charge = Math.round((targetTotal * weight) * 100) / 100;
+                        allocatedSoFar += charge;
+                    } else {
+                        charge = Math.round((targetTotal / toAdd.length) * 100) / 100;
+                        allocatedSoFar += charge;
+                    }
+
+                    self.cartItems.push({
+                        service_id: comp.id,
+                        name: comp.name,
+                        charge: charge,
+                        qty: 1,
+                        discount: 0,
+                        amount: charge
+                    });
+                });
+
+                const skipNote = skippedCount > 0 ? ` (${skippedCount} already in bill)` : '';
+                window.lisToast(`Added package "${service.name}" — ${toAdd.length} test(s) for ₹${targetTotal.toFixed(2)}${skipNote}`, 'success');
+                self.renderCartTable();
+                self.recalculateTotals();
+                return;
+            }
+
             const existing = self.cartItems.find(i => i.service_id === service.id);
             if (existing) {
                 existing.qty += 1;

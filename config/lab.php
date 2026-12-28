@@ -26,4 +26,11 @@ return [
     'outsource' => [
         'storage_disk' => 'public',
     ],
+
+    'whatsapp_bridge' => [
+        'enabled' => env('WHATSAPP_BRIDGE_ENABLED', true),
+        'url' => rtrim((string) env('WHATSAPP_BRIDGE_URL', 'http://127.0.0.1:3001'), '/'),
+        'secret' => (string) env('WHATSAPP_BRIDGE_SECRET', ''),
+        'timeout' => (int) env('WHATSAPP_BRIDGE_TIMEOUT', 30),
+    ],
 ];

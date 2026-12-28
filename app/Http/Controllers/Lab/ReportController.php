@@ -16,7 +16,9 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -336,18 +338,25 @@ class ReportController extends Controller
 
     public function sendWhatsApp(LabOrder $order, Request $request): JsonResponse
     {
-        $order->loadMissing(['patient', 'latestReport']);
+        $order->loadMissing(['patient', 'latestReport', 'items.service', 'items.legacyGenBill']);
 
-        $phone = $order->patient?->mobile_no;
-        if (!$phone) {
+        $rawPhone = (string) ($order->patient?->mobile_no ?? '');
+        $digits = preg_replace('/\D+/', '', $rawPhone) ?: '';
+        if (strlen($digits) === 11 && str_starts_with($digits, '0')) {
+            $digits = '91' . substr($digits, 1);
+        } elseif (strlen($digits) === 10) {
+            $digits = '91' . $digits;
+        }
+
+        if (strlen($digits) < 10) {
             return response()->json([
                 'success' => false,
-                'message' => 'Patient has no registered phone number for WhatsApp.',
+                'message' => 'Patient has no valid mobile number for WhatsApp.',
             ], 422);
         }
 
         $report = $order->latestReport;
-        if (!$report && in_array($order->status, [LabState::RELEASED, LabState::VERIFIED])) {
+        if (! $report && in_array($order->status, [LabState::RELEASED, LabState::VERIFIED], true)) {
             $report = LabReport::firstOrCreate(
                 ['lab_order_id' => $order->id, 'version' => 1],
                 [
@@ -358,30 +367,185 @@ class ReportController extends Controller
             );
         }
 
-        if (!$report) {
+        if (! $report) {
             return response()->json([
                 'success' => false,
                 'message' => 'No released report found.',
             ], 422);
         }
 
+        $labSetting = LabSetting::current();
+        $labName = trim((string) ($labSetting->lab_name ?: 'Laboratory'));
+        $patientName = trim((string) ($order->patient?->full_name ?: 'Patient'));
+        $testNames = $order->items
+            ->reject(fn ($item) => $item->isCancelled())
+            ->map(fn ($item) => trim((string) ($item->service?->service ?? '')))
+            ->filter()
+            ->values()
+            ->implode(', ');
+
+        $lines = [
+            "Hello {$patientName},",
+            "Your diagnostic report from *{$labName}* is ready.",
+            "Accession No: {$order->accession_no}",
+        ];
+        if ($testNames !== '') {
+            $lines[] = "Tests: {$testNames}";
+        }
+        $lines[] = '';
+        $lines[] = 'Thank you.';
+        $caption = implode("\n", $lines);
+
+        // Generate PDF report WITH letterhead header & footer
+        $combineReports = (bool) ($labSetting->combine_reports_on_print ?? false);
+        $withSignature = (bool) ($labSetting->print_with_signature ?? true);
+        $hasHeader = ! empty($labSetting->getHeaderImageUri());
+        $hasFooter = ! empty($labSetting->getFooterImageUri());
+        $topMargin = $hasHeader ? 0 : ($labSetting->print_top_margin ?? 35);
+        $bottomMargin = $hasFooter ? 0 : ($labSetting->print_bottom_margin ?? 20);
+
+        $pdfRes = $this->reportRenderer->renderAndStorePdf(
+            $order,
+            $report,
+            true,
+            $topMargin,
+            $bottomMargin,
+            'download',
+            null,
+            $combineReports,
+            $withSignature
+        );
+        $fullPdfPath = Storage::disk('local')->path($pdfRes['path']);
+        $pdfFilename = "LabReport_{$order->accession_no}_v{$report->version}.pdf";
+
+        // Attempt 1-click PDF send through Local WhatsApp Bridge
+        if (config('lab.whatsapp_bridge.enabled', true)) {
+            $bridgeUrl = rtrim((string) config('lab.whatsapp_bridge.url', 'http://127.0.0.1:3001'), '/');
+            $bridgeSecret = (string) config('lab.whatsapp_bridge.secret', '');
+            $timeout = (int) config('lab.whatsapp_bridge.timeout', 30);
+
+            try {
+                $http = Http::timeout($timeout)->acceptJson();
+                if ($bridgeSecret !== '') {
+                    $http = $http->withHeaders(['X-Bridge-Secret' => $bridgeSecret]);
+                }
+
+                $bridgeResp = $http->post($bridgeUrl . '/send-pdf', [
+                    'phone' => $digits,
+                    'file_path' => $fullPdfPath,
+                    'filename' => $pdfFilename,
+                    'caption' => $caption,
+                ]);
+
+                if ($bridgeResp->successful() && $bridgeResp->json('success')) {
+                    LabOrderEvent::create([
+                        'order_id' => $order->id,
+                        'from_state' => $order->status->value ?? LabState::RELEASED->value,
+                        'to_state' => $order->status->value ?? LabState::RELEASED->value,
+                        'user_id' => $request->user()?->id,
+                        'meta' => [
+                            'action' => 'dispatched_whatsapp',
+                            'channel' => 'local_bridge',
+                            'phone' => $digits,
+                            'report_version' => $report->version,
+                            'message_id' => $bridgeResp->json('message_id'),
+                            'time' => Carbon::now()->toIso8601String(),
+                        ],
+                    ]);
+
+                    return response()->json([
+                        'success' => true,
+                        'mode' => 'bridge',
+                        'phone' => $digits,
+                        'message' => "PDF report (with header) sent directly to +{$digits} on WhatsApp!",
+                    ]);
+                }
+
+                $bridgeError = (string) ($bridgeResp->json('message') ?: 'WhatsApp bridge is not connected yet.');
+            } catch (\Throwable) {
+                $bridgeError = 'WhatsApp bridge is not running on ' . $bridgeUrl . '. Start it with "npm start" inside whatsapp-bridge/.';
+            }
+        } else {
+            $bridgeError = 'WhatsApp bridge is disabled.';
+        }
+
+        // Fallback: open wa.me chat + download PDF with header so staff is not blocked
+        $publicPdfUrl = URL::signedRoute('lab.reports.public-pdf', [
+            'order' => $order->id,
+            'version' => $report->version,
+        ]);
+        $staffPdfDownloadUrl = route('lab.reports.pdf', [
+            'order' => $order->id,
+            'version' => $report->version,
+        ]);
+
+        $fallbackLines = $lines;
+        array_splice($fallbackLines, -2, 0, ["Download PDF Report: {$publicPdfUrl}"]);
+        $whatsappUrl = 'https://wa.me/' . $digits . '?text=' . rawurlencode(implode("\n", $fallbackLines));
+
         LabOrderEvent::create([
             'order_id' => $order->id,
-            'from_state' => LabState::RELEASED->value,
-            'to_state' => LabState::RELEASED->value,
+            'from_state' => $order->status->value ?? LabState::RELEASED->value,
+            'to_state' => $order->status->value ?? LabState::RELEASED->value,
             'user_id' => $request->user()?->id,
             'meta' => [
                 'action' => 'dispatched_whatsapp',
-                'phone' => $phone,
+                'channel' => 'wa_me_fallback',
+                'phone' => $digits,
                 'report_version' => $report->version,
+                'bridge_error' => $bridgeError,
                 'time' => Carbon::now()->toIso8601String(),
             ],
         ]);
 
         return response()->json([
             'success' => true,
-            'message' => "Report link dispatched to +91-{$phone} via WhatsApp queue.",
+            'mode' => 'fallback',
+            'phone' => $digits,
+            'whatsapp_url' => $whatsappUrl,
+            'pdf_download_url' => $staffPdfDownloadUrl,
+            'public_pdf_url' => $publicPdfUrl,
+            'message' => "{$bridgeError} Opened WhatsApp & downloaded PDF (with header) instead.",
         ]);
+    }
+
+    /**
+     * Signed public PDF download WITH letterhead header & footer (for WhatsApp links).
+     */
+    public function publicPdf(LabOrder $order, int|string $version): BinaryFileResponse
+    {
+        $version = (int) $version;
+        $order->loadMissing(['patient', 'reports.verifiedByUser']);
+        $report = $order->reports()->where('version', $version)->firstOrFail();
+        $report->loadMissing(['verifiedByUser']);
+
+        $labSetting = LabSetting::current();
+        $combineReports = (bool) ($labSetting->combine_reports_on_print ?? false);
+        $withSignature = (bool) ($labSetting->print_with_signature ?? true);
+        $hasHeader = ! empty($labSetting->getHeaderImageUri());
+        $hasFooter = ! empty($labSetting->getFooterImageUri());
+        $topMargin = $hasHeader ? 0 : ($labSetting->print_top_margin ?? 35);
+        $bottomMargin = $hasFooter ? 0 : ($labSetting->print_bottom_margin ?? 20);
+
+        $res = $this->reportRenderer->renderAndStorePdf(
+            $order,
+            $report,
+            true,
+            $topMargin,
+            $bottomMargin,
+            'download',
+            null,
+            $combineReports,
+            $withSignature
+        );
+
+        $fullPath = Storage::disk('local')->path($res['path']);
+
+        return response()->download(
+            $fullPath,
+            "LabReport_{$order->accession_no}_v{$report->version}.pdf",
+            ['Content-Type' => 'application/pdf']
+        );
     }
 
     public function verifyPublic(LabOrder $order, int|string $version): View

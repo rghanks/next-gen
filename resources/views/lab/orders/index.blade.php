@@ -540,6 +540,9 @@
                                 <button type="button" class="btn btn-sm btn-outline-dark px-2 fw-semibold" data-bs-toggle="modal" data-bs-target="#printSettingsModal" style="height: 31px; font-size: 11.5px; display: inline-flex; align-items: center;" title="Configure Print Margins and Letterhead Header">
                                     <i class="uil uil-sliders-v-alt me-1 text-primary"></i> Print Settings
                                 </button>
+                                <a href="{{ config('lab.whatsapp_bridge.url', 'http://127.0.0.1:3001') }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-success px-2 fw-semibold" style="height: 31px; font-size: 11.5px; display: inline-flex; align-items: center;" title="Check WhatsApp Bridge Status or Scan / Rescan QR">
+                                    <i class="uil uil-whatsapp me-1"></i> WhatsApp QR
+                                </a>
                                 <span class="badge bg-light text-primary border px-2 py-1 fw-semibold d-inline-flex align-items-center" style="height: 31px; font-size: 11.5px;" title="Sample Number Series configured in Lab Settings">
                                     <i class="uil uil-tag-alt me-1 text-teal"></i> Next Sample: <span class="badge bg-primary text-white ms-1" id="topbar-next-sample-badge">{{ $nextSampleBarcode ?? 'SMP-000001' }}</span>
                                 </span>
@@ -748,6 +751,9 @@
                                                 <a href="{{ $downloadPdfUrl }}" target="_blank" class="btn btn-action-download" title="Download Report (with Header)">
                                                     <i class="uil uil-file-download me-1"></i>Download
                                                 </a>
+                                                <button type="button" class="btn btn-sm text-white" style="background-color: #16a34a; border: 1px solid #15803d; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 4px;" onclick="sendReportWhatsApp({{ $ord->id }}, this)" title="Send Report via WhatsApp Web">
+                                                    <i class="uil uil-whatsapp me-1"></i>WhatsApp
+                                                </button>
                                                 <button type="button" class="btn btn-action-disapprove" onclick="disapproveOrder({{ $ord->id }}, this)" title="Disapprove Report">
                                                     <i class="uil uil-times me-1"></i>Disapprove
                                                 </button>
@@ -1819,6 +1825,39 @@
             };
             reader.readAsDataURL(input.files[0]);
         }
+    };
+
+    window.sendReportWhatsApp = function(orderId, btnEl) {
+        const btn = $(btnEl);
+        const oldHtml = btn.html();
+        btn.prop('disabled', true).html('<i class="uil uil-spinner-alt"></i>');
+
+        $.post("{{ url('/lab/reports') }}/" + orderId + "/whatsapp", {
+            _token: $('meta[name="csrf-token"]').attr('content')
+        }, function(res) {
+            btn.prop('disabled', false).html(oldHtml);
+            if (res.mode !== 'bridge') {
+                if (res.pdf_download_url) {
+                    const a = document.createElement('a');
+                    a.href = res.pdf_download_url;
+                    a.style.display = 'none';
+                    document.body.appendChild(a);
+                    a.click();
+                    setTimeout(() => a.remove(), 1000);
+                }
+                if (res.whatsapp_url) {
+                    window.open(res.whatsapp_url, '_blank', 'noopener,noreferrer');
+                }
+            }
+            if (window.lisToast) {
+                window.lisToast(res.message, 'success');
+            }
+        }).fail(function(xhr) {
+            btn.prop('disabled', false).html(oldHtml);
+            const msg = xhr.responseJSON?.message || 'Failed to open WhatsApp.';
+            if (window.lisToast) window.lisToast(msg, 'danger');
+            else alert(msg);
+        });
     };
 
     $('#quickPrintSettingsForm').on('submit', function(e) {

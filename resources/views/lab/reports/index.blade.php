@@ -9,8 +9,11 @@
 <div class="lis-card lis-worklist-card">
     <div class="lis-card-header">
         <span>Released Diagnostic Reports & Dispatches</span>
-        <span style="font-size: 11px; color: var(--lis-text-muted);">
-            Print: <span class="kbd-hint">Alt+R</span> | WhatsApp: <span class="kbd-hint">Alt+W</span>
+        <span style="font-size: 11px; color: var(--lis-text-muted); display: inline-flex; align-items: center; gap: 10px;">
+            <a href="{{ config('lab.whatsapp_bridge.url', 'http://127.0.0.1:3001') }}" target="_blank" rel="noopener noreferrer" class="lis-btn" style="height: 22px; font-size: 10px; color: #15803d; border-color: #86efac;">
+                WhatsApp QR / Status
+            </a>
+            <span>Print: <span class="kbd-hint">Alt+R</span> | WhatsApp: <span class="kbd-hint">Alt+W</span></span>
         </span>
     </div>
 
@@ -132,14 +135,27 @@
 $(function() {
     $(document).on('click', '.btn-send-whatsapp', function() {
         const oid = $(this).data('order-id');
-        const btn = $(this).prop('disabled', true).text('Sending...');
+        const btn = $(this).prop('disabled', true).text('Opening...');
 
         $.post("{{ url('/lab/reports') }}/" + oid + "/whatsapp", function(res) {
             btn.prop('disabled', false).text('WhatsApp');
+            if (res.mode !== 'bridge') {
+                if (res.pdf_download_url) {
+                    const a = document.createElement('a');
+                    a.href = res.pdf_download_url;
+                    a.style.display = 'none';
+                    document.body.appendChild(a);
+                    a.click();
+                    setTimeout(() => a.remove(), 1000);
+                }
+                if (res.whatsapp_url) {
+                    window.open(res.whatsapp_url, '_blank', 'noopener,noreferrer');
+                }
+            }
             window.lisToast(res.message, 'success');
         }).fail(function(xhr) {
             btn.prop('disabled', false).text('WhatsApp');
-            window.lisToast(xhr.responseJSON?.message || 'Failed to dispatch WhatsApp.', 'danger');
+            window.lisToast(xhr.responseJSON?.message || 'Failed to open WhatsApp.', 'danger');
         });
     });
 

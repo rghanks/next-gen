@@ -28,3 +28,10 @@ yarn-error.log
 /.nova
 /.vscode
 /.zed
+
+# Local WhatsApp bridge dependencies & runtime session data
+/whatsapp-bridge/node_modules
+/whatsapp-bridge/.wwebjs_auth
+/whatsapp-bridge/.wwebjs_cache
+/whatsapp-bridge/bridge.log
+/whatsapp-bridge/start-bridge-hidden.vbs

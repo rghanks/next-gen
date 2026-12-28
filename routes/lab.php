@@ -16,9 +16,12 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('lab')->name('lab.')->group(function () {
 
-    // Public / Signed verification route (exempt from auth)
+    // Public / Signed verification & PDF download routes (exempt from auth)
     Route::get('reports/{order}/verify-public/{version}', [ReportController::class, 'verifyPublic'])
         ->name('reports.verify-public')
+        ->middleware('signed');
+    Route::get('reports/{order}/public-pdf/{version}', [ReportController::class, 'publicPdf'])
+        ->name('reports.public-pdf')
         ->middleware('signed');
 
     // Web Views & APIs (protected by web and auth middleware)

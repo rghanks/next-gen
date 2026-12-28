@@ -371,12 +371,18 @@
         align-items: center;
         justify-content: center;
         z-index: 2000;
+        padding: 16px;
+        overflow-y: auto;
     }
     .lis-modal-box {
         background: #ffffff;
         border-radius: 6px;
         width: 480px;
-        max-width: 90vw;
+        max-width: 100%;
+        max-height: calc(100vh - 32px);
+        margin: auto;
+        display: flex;
+        flex-direction: column;
         box-shadow: 0 10px 25px rgba(0,0,0,0.2);
         overflow: hidden;
     }
@@ -903,12 +909,12 @@
 <!-- ADMIN: EDIT PARAMETER CONFIGURATION (SYNCED WITH MASTER)       -->
 <!-- ══════════════════════════════════════════════════════════════ -->
 <div id="admin-edit-param-modal" class="lis-modal-overlay">
-    <div class="lis-modal-box" style="width: 1120px; max-width: 96vw;">
-        <div class="p-3 text-white d-flex justify-content-between align-items-center" style="background: #252f4a;">
+    <div class="lis-modal-box" style="width: 1120px; max-width: 100%;">
+        <div class="p-3 text-white d-flex justify-content-between align-items-center flex-shrink-0" style="background: #252f4a;">
             <h6 class="m-0 fw-bold"><i class="uil uil-edit me-1"></i> Edit Parameter Configuration (Synced with Master)</h6>
             <button type="button" class="btn-close btn-close-white" onclick="$('#admin-edit-param-modal').hide()"></button>
         </div>
-        <div class="p-3" style="max-height: 82vh; overflow-y: auto;">
+        <div class="p-3" style="flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable;">
             <input type="hidden" id="edit-param-order-item-id">
             <input type="hidden" id="edit-param-id">
             <input type="hidden" id="edit-param-input-type" value="numeric">
@@ -1067,7 +1073,7 @@
                 <div class="row g-2">
                     {{-- Left: Male Reference Ranges --}}
                     <div class="col-lg-6">
-                        <div class="p-2 border rounded bg-white h-100">
+                        <div class="p-2 border rounded bg-white">
                             <h6 class="fw-bold text-primary mb-2 pb-1 border-bottom d-flex align-items-center gap-1" style="font-size: 11.5px;">
                                 <span>♂ MALE REFERENCE RANGES</span>
                             </h6>
@@ -1091,7 +1097,7 @@
 
                     {{-- Right: Female Reference Ranges --}}
                     <div class="col-lg-6">
-                        <div class="p-2 border rounded bg-white h-100">
+                        <div class="p-2 border rounded bg-white">
                             <h6 class="fw-bold text-danger mb-2 pb-1 border-bottom d-flex align-items-center gap-1" style="font-size: 11.5px;">
                                 <span>♀ FEMALE REFERENCE RANGES</span>
                             </h6>
@@ -1845,7 +1851,9 @@
         $(this).closest('tr').remove();
     });
 
-    $(document).on('click', '.btn-admin-edit-param', function() {
+    $(document).on('click', '.btn-admin-edit-param', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
         const row = $(this).closest('tr');
         const card = row.closest('.item-card');
         activeAdminRow = row;
@@ -1897,8 +1905,10 @@
 
         renderEntryOptionsTable(row.data('options'), row.data('options-state'));
 
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+            document.activeElement.blur();
+        }
         $('#admin-edit-param-modal').css('display', 'flex');
-        $('#edit-param-unit').focus();
     });
 
     const ENTRY_AGE_BRACKETS = [

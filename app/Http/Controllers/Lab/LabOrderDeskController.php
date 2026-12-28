@@ -106,6 +106,21 @@ class LabOrderDeskController extends Controller
             $query->where('status', LabState::RESULTED->value);
         } elseif ($status === 'completed') {
             $query->whereIn('status', [LabState::VERIFIED->value, LabState::RELEASED->value]);
+        } elseif ($status === 'cancelled') {
+            $query->where(function ($q) {
+                $q->where('status', LabState::CANCELLED->value)
+                    ->orWhereHas('bill', function ($b) {
+                        $b->where('is_cancelled', 1);
+                    })
+                    ->orWhereHas('items', function ($it) {
+                        $it->where('status', LabState::CANCELLED->value)
+                            ->orWhereHas('legacyGenBill', function ($gb) {
+                                $gb->where('is_cancelled', 1)
+                                    ->orWhere('is_deleted', 1)
+                                    ->orWhere('service_status', 'cancelled');
+                            });
+                    });
+            });
         }
 
         // Source Filter (In-house vs Outsourced)
@@ -166,6 +181,7 @@ class LabOrderDeskController extends Controller
             'in_process' => $allOrdersForCounts->where('status.value', LabState::IN_PROCESS->value)->count(),
             'resulted' => $allOrdersForCounts->where('status.value', LabState::RESULTED->value)->count(),
             'completed' => $allOrdersForCounts->whereIn('status.value', [LabState::VERIFIED->value, LabState::RELEASED->value])->count(),
+            'cancelled' => $allOrdersForCounts->where('status.value', LabState::CANCELLED->value)->count(),
         ];
 
         // Active Lab Services for filter dropdown
@@ -457,7 +473,7 @@ class LabOrderDeskController extends Controller
         ]);
 
         $orderId = (int) $request->input('order_id');
-        $order = LabOrder::with('items')->findOrFail($orderId);
+        $order = LabOrder::with('items.legacyGenBill')->findOrFail($orderId);
         $user = $request->user();
         $userId = $user ? (int) $user->id : 1;
         $remarks = trim((string) $request->input('remarks', 'Disapproved by pathologist'));
@@ -466,7 +482,15 @@ class LabOrderDeskController extends Controller
         $order->status = LabState::IN_PROCESS;
         $order->save();
 
-        foreach ($order->items()->get() as $item) {
+        foreach ($order->items as $item) {
+            if ($item->isCancelled()) {
+                if ($item->status !== LabState::CANCELLED) {
+                    $item->status = LabState::CANCELLED;
+                    $item->save();
+                }
+                continue;
+            }
+
             $item->status = LabState::IN_PROCESS;
             $item->save();
 

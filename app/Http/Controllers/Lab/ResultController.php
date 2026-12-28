@@ -194,12 +194,16 @@ class ResultController extends Controller
         // Build item grids with component tests, parameters and resolved reference ranges
         $itemGrids = [];
         foreach ($order->items as $item) {
+            if ($item->isCancelled()) {
+                continue;
+            }
             $componentServices = $this->priceResolver->expandComponents($item->service_id);
             $sections = [];
             $allFlatParams = [];
 
             foreach ($componentServices as $compSrv) {
-                $params = LabParameter::where('service_id', $compSrv->id)
+                $params = LabParameter::with('referenceRanges')
+                    ->where('service_id', $compSrv->id)
                     ->orderBy('sort_order')
                     ->get();
 
@@ -468,7 +472,42 @@ class ResultController extends Controller
             'critical_low' => ['nullable', 'numeric'],
             'critical_high' => ['nullable', 'numeric'],
             'text_range' => ['nullable', 'string', 'max:500'],
+            'ranges' => ['nullable', 'array'],
+            'ranges.*.sex' => ['required_with:ranges', 'string', 'in:male,female,both'],
+            'ranges.*.group_name' => ['nullable', 'string', 'max:50'],
+            'ranges.*.age_from_days' => ['required_with:ranges', 'integer', 'min:0'],
+            'ranges.*.age_to_days' => ['required_with:ranges', 'integer', 'min:0'],
+            'ranges.*.low' => ['nullable', 'numeric'],
+            'ranges.*.high' => ['nullable', 'numeric'],
+            'ranges.*.critical_low' => ['nullable', 'numeric'],
+            'ranges.*.critical_high' => ['nullable', 'numeric'],
+            'ranges.*.text_range' => ['nullable', 'string', 'max:500'],
         ]);
+
+        // Validate full ranges matrix if provided
+        $hasMatrix = array_key_exists('ranges', $data) && is_array($data['ranges']);
+        if ($hasMatrix) {
+            foreach ($data['ranges'] as $r) {
+                $rLow = isset($r['low']) && $r['low'] !== '' && $r['low'] !== null ? (float) $r['low'] : null;
+                $rHigh = isset($r['high']) && $r['high'] !== '' && $r['high'] !== null ? (float) $r['high'] : null;
+                $rCritLow = isset($r['critical_low']) && $r['critical_low'] !== '' && $r['critical_low'] !== null ? (float) $r['critical_low'] : null;
+                $rCritHigh = isset($r['critical_high']) && $r['critical_high'] !== '' && $r['critical_high'] !== null ? (float) $r['critical_high'] : null;
+                $rLabel = trim(($r['sex'] ?? '') . ' ' . ($r['group_name'] ?? ''));
+
+                if ($rLow !== null && $rHigh !== null && $rLow > $rHigh) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => "Reference Range Min (Low) cannot be greater than Max (High) for {$rLabel}.",
+                    ], 422);
+                }
+                if ($rCritLow !== null && $rCritHigh !== null && $rCritLow > $rCritHigh) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => "Critical Panic Low cannot be greater than Critical Panic High for {$rLabel}.",
+                    ], 422);
+                }
+            }
+        }
 
         $low = isset($data['low']) && $data['low'] !== '' ? (float) $data['low'] : null;
         $high = isset($data['high']) && $data['high'] !== '' ? (float) $data['high'] : null;
@@ -493,7 +532,7 @@ class ResultController extends Controller
         $textRange = trim((string) ($data['text_range'] ?? ''));
         $textRangeVal = $textRange !== '' ? $textRange : null;
 
-        $payload = DB::transaction(function () use ($data, $user, $unit, $low, $high, $critLow, $critHigh, $textRangeVal) {
+        $payload = DB::transaction(function () use ($data, $user, $unit, $low, $high, $critLow, $critHigh, $textRangeVal, $hasMatrix) {
             $orderItem = LabOrderItem::with('order.patient')->findOrFail($data['order_item_id']);
             $param = LabParameter::with('service')->findOrFail($data['parameter_id']);
 
@@ -567,37 +606,113 @@ class ResultController extends Controller
             $sex = $this->rangeResolver->normalizeSex($patient ? (string) $patient->sex : 'both');
             $bracket = $this->rangeResolver->resolveBracketForAge($ageInDays);
 
-            $range = LabReferenceRange::where('parameter_id', $param->id)
-                ->where('sex', $sex)
-                ->where('age_from_days', '<=', $ageInDays)
-                ->where('age_to_days', '>=', $ageInDays)
-                ->orderByRaw('(age_to_days - age_from_days) ASC')
-                ->first();
+            $legacyBioRef = ['Male' => [], 'Female' => []];
 
-            if (! $range && $sex !== 'both') {
+            if ($hasMatrix) {
+                LabReferenceRange::where('parameter_id', $param->id)->delete();
+
+                foreach ($data['ranges'] as $r) {
+                    $rSex = strtolower((string) ($r['sex'] ?? 'both'));
+                    $rFrom = (int) ($r['age_from_days'] ?? 0);
+                    $rTo = (int) ($r['age_to_days'] ?? 43800);
+                    $rLow = isset($r['low']) && $r['low'] !== '' && $r['low'] !== null ? (float) $r['low'] : null;
+                    $rHigh = isset($r['high']) && $r['high'] !== '' && $r['high'] !== null ? (float) $r['high'] : null;
+                    $rCritLow = isset($r['critical_low']) && $r['critical_low'] !== '' && $r['critical_low'] !== null ? (float) $r['critical_low'] : null;
+                    $rCritHigh = isset($r['critical_high']) && $r['critical_high'] !== '' && $r['critical_high'] !== null ? (float) $r['critical_high'] : null;
+                    $rText = trim((string) ($r['text_range'] ?? ''));
+
+                    if ($rLow === null && $rHigh === null && $rCritLow === null && $rCritHigh === null && $rText === '') {
+                        continue;
+                    }
+
+                    LabReferenceRange::create([
+                        'parameter_id' => $param->id,
+                        'sex' => $rSex,
+                        'age_from_days' => $rFrom,
+                        'age_to_days' => $rTo,
+                        'low' => $rLow,
+                        'high' => $rHigh,
+                        'critical_low' => $rCritLow,
+                        'critical_high' => $rCritHigh,
+                        'text_range' => $rText !== '' ? $rText : null,
+                    ]);
+
+                    $genderKeys = match ($rSex) {
+                        'male' => ['Male'],
+                        'female' => ['Female'],
+                        default => ['Male', 'Female'],
+                    };
+                    $groupName = (string) ($r['group_name'] ?? 'Adult');
+                    foreach ($genderKeys as $gk) {
+                        $legacyBioRef[$gk][$groupName] = [
+                            'min' => $rLow !== null ? (string) $rLow : '',
+                            'max' => $rHigh !== null ? (string) $rHigh : '',
+                            'critical_lower' => $rCritLow !== null ? (string) $rCritLow : '',
+                            'critical_higher' => $rCritHigh !== null ? (string) $rCritHigh : '',
+                        ];
+                    }
+                }
+
+                // Dual-write full matrix into hospital_services.input_attributes
+                if ($param->service) {
+                    $compSrv = $param->service;
+                    $ia = is_array($compSrv->input_attributes)
+                        ? $compSrv->input_attributes
+                        : (json_decode((string) $compSrv->input_attributes, true) ?: []);
+                    $ia['biological_reference'] = (! empty($legacyBioRef['Male']) || ! empty($legacyBioRef['Female']))
+                        ? $legacyBioRef
+                        : ($ia['biological_reference'] ?? []);
+                    $compSrv->input_attributes = $ia;
+                    $compSrv->save();
+                    $savedIA = $ia;
+                }
+
+                $resolved = $this->rangeResolver->resolve($param, $ageInDays, $sex);
+                $low = $resolved['low'];
+                $high = $resolved['high'];
+                $critLow = $resolved['critical_low'];
+                $critHigh = $resolved['critical_high'];
+                $textRangeVal = $resolved['text_range'];
+            } else {
                 $range = LabReferenceRange::where('parameter_id', $param->id)
-                    ->where('sex', 'both')
+                    ->where('sex', $sex)
                     ->where('age_from_days', '<=', $ageInDays)
                     ->where('age_to_days', '>=', $ageInDays)
                     ->orderByRaw('(age_to_days - age_from_days) ASC')
                     ->first();
+
+                if (! $range && $sex !== 'both') {
+                    $range = LabReferenceRange::where('parameter_id', $param->id)
+                        ->where('sex', 'both')
+                        ->where('age_from_days', '<=', $ageInDays)
+                        ->where('age_to_days', '>=', $ageInDays)
+                        ->orderByRaw('(age_to_days - age_from_days) ASC')
+                        ->first();
+                }
+
+                if (! $range) {
+                    $range = new LabReferenceRange([
+                        'parameter_id' => $param->id,
+                        'sex' => $sex,
+                        'age_from_days' => $bracket['from'],
+                        'age_to_days' => $bracket['to'],
+                    ]);
+                }
+
+                $range->low = $low;
+                $range->high = $high;
+                $range->critical_low = $critLow;
+                $range->critical_high = $critHigh;
+                $range->text_range = $textRangeVal;
+                $range->save();
             }
 
-            if (! $range) {
-                $range = new LabReferenceRange([
-                    'parameter_id' => $param->id,
-                    'sex' => $sex,
-                    'age_from_days' => $bracket['from'],
-                    'age_to_days' => $bracket['to'],
-                ]);
-            }
-
-            $range->low = $low;
-            $range->high = $high;
-            $range->critical_low = $critLow;
-            $range->critical_high = $critHigh;
-            $range->text_range = $textRangeVal;
-            $range->save();
+            $allRanges = LabReferenceRange::where('parameter_id', $param->id)
+                ->orderBy('sex')
+                ->orderBy('age_from_days')
+                ->get()
+                ->values()
+                ->toArray();
 
             // Sync existing result value snapshot on this order item if already saved
             $updatedFlag = null;
@@ -667,6 +782,7 @@ class ResultController extends Controller
                     'critical_high' => $critHigh,
                     'text_range' => $textRangeVal,
                 ],
+                'all_ranges' => $allRanges,
                 'flag' => $updatedFlag,
             ];
         });
@@ -687,6 +803,7 @@ class ResultController extends Controller
             'biological_reference_type' => $payload['biological_reference_type'],
             'template' => $payload['template'],
             'range' => $payload['range'],
+            'all_ranges' => $payload['all_ranges'],
             'flag' => $payload['flag'],
         ]);
     }

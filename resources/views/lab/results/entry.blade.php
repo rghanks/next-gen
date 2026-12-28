@@ -634,6 +634,7 @@
                                             data-high="{{ $range['high'] ?? '' }}"
                                             data-crit-low="{{ $range['critical_low'] ?? '' }}"
                                             data-crit-high="{{ $range['critical_high'] ?? '' }}"
+                                            data-all-ranges='@json($p->referenceRanges)'
                                             data-formula="{{ $p->formula ?? '' }}"
                                             data-decimals="{{ $p->decimal_places ?? 2 }}">
                                             
@@ -902,7 +903,7 @@
 <!-- ADMIN: EDIT PARAMETER CONFIGURATION (SYNCED WITH MASTER)       -->
 <!-- ══════════════════════════════════════════════════════════════ -->
 <div id="admin-edit-param-modal" class="lis-modal-overlay">
-    <div class="lis-modal-box" style="width: 680px;">
+    <div class="lis-modal-box" style="width: 1120px; max-width: 96vw;">
         <div class="p-3 text-white d-flex justify-content-between align-items-center" style="background: #252f4a;">
             <h6 class="m-0 fw-bold"><i class="uil uil-edit me-1"></i> Edit Parameter Configuration (Synced with Master)</h6>
             <button type="button" class="btn-close btn-close-white" onclick="$('#admin-edit-param-modal').hide()"></button>
@@ -1045,28 +1046,79 @@
                 </div>
             </div>
 
+            {{-- All Age & Sex Reference Ranges Matrix (Side-by-Side: Male Left / Female Right, matching Test Master) --}}
+            <div class="mb-2 border rounded bg-light p-2">
+                <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
+                    <div class="fw-bold text-dark" style="font-size: 11.5px;">
+                        <i class="uil uil-chart-bar text-primary me-1"></i> Biological Reference Ranges &amp; Critical Panic Limits
+                        <span class="badge bg-info-subtle text-primary border border-primary-subtle ms-1" style="font-size: 9.5px;">
+                            Current: {{ ucfirst($patientSex ?? 'both') }} · {{ $ageBracket['name'] ?? 'Adult' }}
+                        </span>
+                    </div>
+                    <div class="d-flex align-items-center gap-1">
+                        <button type="button" id="btn-entry-copy-male-to-female" class="btn btn-xs btn-outline-primary fw-semibold" style="font-size: 10.5px;" title="Copy all Male ranges to Female">
+                            <i class="uil uil-copy me-1"></i> Copy Male to Female
+                        </button>
+                        <button type="button" id="btn-entry-copy-range-all" class="btn btn-xs btn-outline-secondary fw-semibold" style="font-size: 10.5px;" title="Copy the highlighted current patient row to all age & sex brackets">
+                            <i class="uil uil-copy-alt me-1"></i> Copy Current to All
+                        </button>
+                    </div>
+                </div>
+                <div class="row g-2">
+                    {{-- Left: Male Reference Ranges --}}
+                    <div class="col-lg-6">
+                        <div class="p-2 border rounded bg-white h-100">
+                            <h6 class="fw-bold text-primary mb-2 pb-1 border-bottom d-flex align-items-center gap-1" style="font-size: 11.5px;">
+                                <span>♂ MALE REFERENCE RANGES</span>
+                            </h6>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered align-middle mb-0" style="font-size: 10.5px;">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th style="min-width: 90px;">Age Bracket</th>
+                                            <th style="width: 62px;">Norm Low</th>
+                                            <th style="width: 62px;">Norm High</th>
+                                            <th style="width: 62px;" class="text-danger">Panic Low</th>
+                                            <th style="width: 62px;" class="text-danger">Panic High</th>
+                                            <th style="min-width: 95px;">Text Range</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="entry-ranges-male-tbody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- Right: Female Reference Ranges --}}
+                    <div class="col-lg-6">
+                        <div class="p-2 border rounded bg-white h-100">
+                            <h6 class="fw-bold text-danger mb-2 pb-1 border-bottom d-flex align-items-center gap-1" style="font-size: 11.5px;">
+                                <span>♀ FEMALE REFERENCE RANGES</span>
+                            </h6>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered align-middle mb-0" style="font-size: 10.5px;">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th style="min-width: 90px;">Age Bracket</th>
+                                            <th style="width: 62px;">Norm Low</th>
+                                            <th style="width: 62px;">Norm High</th>
+                                            <th style="width: 62px;" class="text-danger">Panic Low</th>
+                                            <th style="width: 62px;" class="text-danger">Panic High</th>
+                                            <th style="min-width: 95px;">Text Range</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="entry-ranges-female-tbody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="text-muted mt-1" style="font-size: 10px;">
+                    Leave Text Range blank to auto-display as Norm Low - Norm High. Empty rows are ignored when saving.
+                </div>
+            </div>
+
             <div class="row g-2 mb-2">
-                <div class="col-6">
-                    <label class="form-label fw-semibold mb-1" style="font-size: 12px;" for="edit-param-low">Ref. Range Min (Low)</label>
-                    <input type="number" step="any" id="edit-param-low" class="form-control form-control-sm" placeholder="e.g. 13.0">
-                </div>
-                <div class="col-6">
-                    <label class="form-label fw-semibold mb-1" style="font-size: 12px;" for="edit-param-high">Ref. Range Max (High)</label>
-                    <input type="number" step="any" id="edit-param-high" class="form-control form-control-sm" placeholder="e.g. 17.0">
-                </div>
-                <div class="col-6">
-                    <label class="form-label fw-semibold mb-1 text-danger" style="font-size: 12px;" for="edit-param-crit-low">Panic Low (Optional)</label>
-                    <input type="number" step="any" id="edit-param-crit-low" class="form-control form-control-sm" placeholder="e.g. 7.0">
-                </div>
-                <div class="col-6">
-                    <label class="form-label fw-semibold mb-1 text-danger" style="font-size: 12px;" for="edit-param-crit-high">Panic High (Optional)</label>
-                    <input type="number" step="any" id="edit-param-crit-high" class="form-control form-control-sm" placeholder="e.g. 20.0">
-                </div>
-                <div class="col-12">
-                    <label class="form-label fw-semibold mb-1" style="font-size: 12px;" for="edit-param-text-range">Biological Reference Range Display Text</label>
-                    <input type="text" id="edit-param-text-range" class="form-control form-control-sm" placeholder="Optional custom text (e.g. 13.0 - 17.0 or Negative)" maxlength="500">
-                    <div class="form-text" style="font-size: 10.5px;">Leave blank to auto-display as Min - Max.</div>
-                </div>
                 <div class="col-6">
                     <label class="form-label fw-semibold mb-1" style="font-size: 11.5px;" for="edit-param-tpl-normal">Test Description for Normal Report</label>
                     <textarea id="edit-param-tpl-normal" class="form-control form-control-sm" rows="2" placeholder="Normal report note..."></textarea>
@@ -1722,13 +1774,13 @@
     $('input[name="entry_input_element"], input[name="entry_sub_input_type"]').on('change', syncEntryInputTypeUI);
 
     function applyEntryBioRefType(refType) {
-        $('#edit-param-low, #edit-param-crit-low, #edit-param-high, #edit-param-crit-high')
+        $('.entry-rg-low, .entry-rg-crit-low, .entry-rg-high, .entry-rg-crit-high')
             .prop('readonly', false)
             .css('opacity', '1');
         if (refType === 'no_lower_limit') {
-            $('#edit-param-low, #edit-param-crit-low').val('').prop('readonly', true).css('opacity', '0.5');
+            $('.entry-rg-low, .entry-rg-crit-low').val('').prop('readonly', true).css('opacity', '0.5');
         } else if (refType === 'no_upper_limit') {
-            $('#edit-param-high, #edit-param-crit-high').val('').prop('readonly', true).css('opacity', '0.5');
+            $('.entry-rg-high, .entry-rg-crit-high').val('').prop('readonly', true).css('opacity', '0.5');
         }
     }
     $('.entry-bio-ref-radio').on('change', function() {
@@ -1835,13 +1887,11 @@
 
         const bioRefType = row.attr('data-bio-ref-type') || 'within_range';
         $(`input[name="entry_bio_ref_type"][value="${bioRefType}"]`).prop('checked', true);
-        $('#edit-param-low').val(row.attr('data-low') !== '' ? row.attr('data-low') : '');
-        $('#edit-param-high').val(row.attr('data-high') !== '' ? row.attr('data-high') : '');
-        $('#edit-param-crit-low').val(row.attr('data-crit-low') !== '' ? row.attr('data-crit-low') : '');
-        $('#edit-param-crit-high').val(row.attr('data-crit-high') !== '' ? row.attr('data-crit-high') : '');
+
+        const allRanges = Array.isArray(row.data('all-ranges')) ? row.data('all-ranges') : [];
+        renderEntryRangesMatrix(allRanges);
         applyEntryBioRefType(bioRefType);
 
-        $('#edit-param-text-range').val(row.attr('data-text-range') || '');
         $('#edit-param-tpl-normal').val(row.attr('data-template-normal') || '');
         $('#edit-param-tpl-abnormal').val(row.attr('data-template-abnormal') || '');
 
@@ -1849,6 +1899,102 @@
 
         $('#admin-edit-param-modal').css('display', 'flex');
         $('#edit-param-unit').focus();
+    });
+
+    const ENTRY_AGE_BRACKETS = [
+        { name: 'New Born', str: '0-1m', from: 0, to: 30 },
+        { name: 'Infant', str: '1m-1y', from: 31, to: 365 },
+        { name: 'Child', str: '1y-11y', from: 366, to: 4015 },
+        { name: 'Adult', str: '>11y', from: 4016, to: 43800 },
+    ];
+    const ENTRY_PATIENT_SEX = @json(strtolower((string) ($patientSex ?? 'both')));
+    const ENTRY_PATIENT_AGE_DAYS = @json((int) ($ageInDays ?? 10950));
+    const ENTRY_CURRENT_BRACKET_NAME = @json((string) ($ageBracket['name'] ?? 'Adult'));
+
+    function matchRangeForBracket(allRanges, sex, fromDays, toDays) {
+        // Exact sex + exact/overlapping narrowest bracket first
+        const exact = allRanges
+            .filter(r => String(r.sex || '').toLowerCase() === sex && Number(r.age_from_days) <= toDays && Number(r.age_to_days) >= fromDays)
+            .sort((a, b) => (Number(a.age_to_days) - Number(a.age_from_days)) - (Number(b.age_to_days) - Number(b.age_from_days)));
+        if (exact.length > 0) return exact[0];
+
+        // Fallback to 'both' covering this bracket
+        const both = allRanges
+            .filter(r => String(r.sex || '').toLowerCase() === 'both' && Number(r.age_from_days) <= toDays && Number(r.age_to_days) >= fromDays)
+            .sort((a, b) => (Number(a.age_to_days) - Number(a.age_from_days)) - (Number(b.age_to_days) - Number(b.age_from_days)));
+        if (both.length > 0) return both[0];
+
+        return null;
+    }
+
+    function renderEntryRangesMatrix(allRanges) {
+        const maleTbody = $('#entry-ranges-male-tbody');
+        const femaleTbody = $('#entry-ranges-female-tbody');
+        maleTbody.empty();
+        femaleTbody.empty();
+
+        const targetMap = { male: maleTbody, female: femaleTbody };
+        ['male', 'female'].forEach(sex => {
+            ENTRY_AGE_BRACKETS.forEach(br => {
+                const match = matchRangeForBracket(allRanges, sex, br.from, br.to);
+                const isCurrent = (br.name === ENTRY_CURRENT_BRACKET_NAME) && (ENTRY_PATIENT_SEX === 'both' || ENTRY_PATIENT_SEX === sex);
+                const tr = $('<tr></tr>')
+                    .addClass('entry-range-row')
+                    .toggleClass('table-primary', isCurrent)
+                    .attr('data-sex', sex)
+                    .attr('data-group-name', br.name)
+                    .attr('data-age-from', br.from)
+                    .attr('data-age-to', br.to)
+                    .attr('data-is-current', isCurrent ? '1' : '0');
+
+                const currentBadge = isCurrent ? ' <span class="badge bg-primary text-white" style="font-size:8px;">Current</span>' : '';
+
+                tr.append($('<td></td>').html('<strong>' + br.name + '</strong>' + currentBadge + '<div class="text-muted" style="font-size:9px;">(' + br.str + ')</div>'));
+                tr.append($('<td></td>').append($('<input type="number" step="any" class="form-control form-control-sm text-center px-1 entry-rg-low">').val(match && match.low !== null ? match.low : '')));
+                tr.append($('<td></td>').append($('<input type="number" step="any" class="form-control form-control-sm text-center px-1 entry-rg-high">').val(match && match.high !== null ? match.high : '')));
+                tr.append($('<td></td>').append($('<input type="number" step="any" class="form-control form-control-sm text-center px-1 border-danger entry-rg-crit-low" style="background-color: #fef2f2;">').val(match && match.critical_low !== null ? match.critical_low : '')));
+                tr.append($('<td></td>').append($('<input type="number" step="any" class="form-control form-control-sm text-center px-1 border-danger entry-rg-crit-high" style="background-color: #fef2f2;">').val(match && match.critical_high !== null ? match.critical_high : '')));
+                tr.append($('<td></td>').append($('<input type="text" class="form-control form-control-sm px-1 entry-rg-text" maxlength="500" placeholder="e.g. Negative">').val(match && match.text_range ? match.text_range : '')));
+
+                targetMap[sex].append(tr);
+            });
+        });
+    }
+
+    $(document).on('click', '#btn-entry-copy-male-to-female', function() {
+        $('#entry-ranges-male-tbody tr.entry-range-row').each(function() {
+            const mRow = $(this);
+            const gName = mRow.attr('data-group-name');
+            const fRow = $('#entry-ranges-female-tbody tr.entry-range-row[data-group-name="' + gName + '"]');
+            if (!fRow.length) return;
+            fRow.find('.entry-rg-low').val(mRow.find('.entry-rg-low').val());
+            fRow.find('.entry-rg-high').val(mRow.find('.entry-rg-high').val());
+            fRow.find('.entry-rg-crit-low').val(mRow.find('.entry-rg-crit-low').val());
+            fRow.find('.entry-rg-crit-high').val(mRow.find('.entry-rg-crit-high').val());
+            fRow.find('.entry-rg-text').val(mRow.find('.entry-rg-text').val());
+        });
+        if (window.lisToast) window.lisToast('Copied Male ranges to Female.', 'info');
+    });
+
+    $(document).on('click', '#btn-entry-copy-range-all', function() {
+        let src = $('#admin-edit-param-modal tr.entry-range-row[data-is-current="1"]').first();
+        if (!src.length) src = $('#entry-ranges-male-tbody tr.entry-range-row').first();
+        if (!src.length) return;
+
+        const low = src.find('.entry-rg-low').val();
+        const high = src.find('.entry-rg-high').val();
+        const cLow = src.find('.entry-rg-crit-low').val();
+        const cHigh = src.find('.entry-rg-crit-high').val();
+        const text = src.find('.entry-rg-text').val();
+
+        $('#admin-edit-param-modal tr.entry-range-row').each(function() {
+            $(this).find('.entry-rg-low').val(low);
+            $(this).find('.entry-rg-high').val(high);
+            $(this).find('.entry-rg-crit-low').val(cLow);
+            $(this).find('.entry-rg-crit-high').val(cHigh);
+            $(this).find('.entry-rg-text').val(text);
+        });
+        if (window.lisToast) window.lisToast('Copied current range to all age & sex brackets.', 'info');
     });
 
     $('#btn-admin-save-param').on('click', function() {
@@ -1870,6 +2016,27 @@
         const inputElement = $('input[name="entry_input_element"]:checked').val() || 'input';
         const inputType = $('#edit-param-input-type').val() || 'numeric';
 
+        const rangesMatrix = [];
+        let currentRowVals = { low: '', high: '', critical_low: '', critical_high: '', text_range: '' };
+        $('#admin-edit-param-modal tr.entry-range-row').each(function() {
+            const tr = $(this);
+            const rItem = {
+                sex: tr.attr('data-sex'),
+                group_name: tr.attr('data-group-name'),
+                age_from_days: parseInt(tr.attr('data-age-from'), 10),
+                age_to_days: parseInt(tr.attr('data-age-to'), 10),
+                low: tr.find('.entry-rg-low').val(),
+                high: tr.find('.entry-rg-high').val(),
+                critical_low: tr.find('.entry-rg-crit-low').val(),
+                critical_high: tr.find('.entry-rg-crit-high').val(),
+                text_range: tr.find('.entry-rg-text').val(),
+            };
+            rangesMatrix.push(rItem);
+            if (tr.attr('data-is-current') === '1') {
+                currentRowVals = rItem;
+            }
+        });
+
         const payload = {
             _token: $('meta[name="csrf-token"]').attr('content'),
             order_item_id: $('#edit-param-order-item-id').val(),
@@ -1889,11 +2056,12 @@
             },
             options: inputType === 'options' ? opts : [],
             options_state: inputType === 'options' ? optState : {},
-            low: $('#edit-param-low').val(),
-            high: $('#edit-param-high').val(),
-            critical_low: $('#edit-param-crit-low').val(),
-            critical_high: $('#edit-param-crit-high').val(),
-            text_range: $('#edit-param-text-range').val()
+            low: currentRowVals.low,
+            high: currentRowVals.high,
+            critical_low: currentRowVals.critical_low,
+            critical_high: currentRowVals.critical_high,
+            text_range: currentRowVals.text_range,
+            ranges: rangesMatrix
         };
 
         btn.prop('disabled', true).html('<i class="uil uil-spinner-alt"></i> Saving...');
@@ -1935,6 +2103,9 @@
                     activeAdminRow.attr('data-crit-low', critLowStr).data('crit-low', critLowStr);
                     activeAdminRow.attr('data-crit-high', critHighStr).data('crit-high', critHighStr);
                     activeAdminRow.attr('data-text-range', textRangeStr);
+                    if (Array.isArray(res.all_ranges)) {
+                        activeAdminRow.data('all-ranges', res.all_ranges);
+                    }
 
                     // Rebuild input/select/textarea live if options or input element changed
                     const valCell = activeAdminRow.find('.param-value-cell');

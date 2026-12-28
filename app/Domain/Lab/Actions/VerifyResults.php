@@ -26,7 +26,7 @@ class VerifyResults
     public function execute(int $orderId, int $pathologistId, bool $autoRelease = true): LabOrder
     {
         return DB::transaction(function () use ($orderId, $pathologistId, $autoRelease) {
-            $order = LabOrder::with(['items.resultValues.criticalAcknowledgement'])->lockForUpdate()->findOrFail($orderId);
+            $order = LabOrder::with(['items.legacyGenBill', 'items.resultValues.criticalAcknowledgement'])->lockForUpdate()->findOrFail($orderId);
 
             if ($order->status !== LabState::VERIFIED) {
                 if ($order->status->canTransitionTo(LabState::VERIFIED)) {
@@ -39,6 +39,10 @@ class VerifyResults
 
             // Auto-acknowledge any critical panic values upon verification without blocking
             foreach ($order->items as $item) {
+                if ($item->isCancelled()) {
+                    continue;
+                }
+
                 foreach ($item->resultValues as $val) {
                     if ($this->criticalChecker->isCritical((string) $val->flag)) {
                         if (! $val->criticalAcknowledgement()->exists()) {
@@ -58,6 +62,15 @@ class VerifyResults
             $order->save();
 
             foreach ($order->items as $item) {
+                if ($item->isCancelled()) {
+                    // Keep cancelled items cancelled even if they were only flagged in legacy patient_gen_bill
+                    if ($item->status !== LabState::CANCELLED) {
+                        $item->status = LabState::CANCELLED;
+                        $item->save();
+                    }
+                    continue;
+                }
+
                 $item->status = LabState::VERIFIED;
                 $item->save();
 

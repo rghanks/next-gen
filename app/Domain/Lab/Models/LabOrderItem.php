@@ -55,4 +55,24 @@ class LabOrderItem extends Model
     {
         return $this->hasMany(LabResultValue::class, 'order_item_id', 'id');
     }
+
+    /**
+     * Determine whether this order item is cancelled in either lab_order_items
+     * or its linked legacy patient_gen_bill record.
+     */
+    public function isCancelled(): bool
+    {
+        if ($this->status === LabState::CANCELLED) {
+            return true;
+        }
+
+        $genBill = $this->legacyGenBill;
+        if (! $genBill) {
+            return false;
+        }
+
+        return (int) ($genBill->is_cancelled ?? 0) === 1
+            || (int) ($genBill->is_deleted ?? 0) === 1
+            || strtolower((string) ($genBill->service_status ?? '')) === 'cancelled';
+    }
 }

@@ -153,6 +153,16 @@
         cursor: pointer;
     }
 
+    /* Soft red row background for cancelled tests */
+    .table-lab-orders tbody tr.row-cancelled {
+        background-color: #fef2f2 !important;
+        opacity: 0.85;
+    }
+
+    .table-lab-orders tbody tr.row-cancelled:hover td {
+        background-color: #fee2e2 !important;
+    }
+
     /* Links & Typography */
     .bill-id-link {
         color: #2563eb !important;
@@ -298,6 +308,12 @@
         background-color: #f1f5f9 !important;
         color: #64748b !important;
         border: 1px solid #cbd5e1 !important;
+    }
+
+    .status-badge-cancelled {
+        background-color: #fee2e2 !important;
+        color: #991b1b !important;
+        border: 1px solid #fca5a5 !important;
     }
 
     /* Action Buttons */
@@ -482,6 +498,9 @@
 
                                 <input type="radio" class="btn-check" name="status" id="btnStatusCompleted" value="completed" autocomplete="off" {{ ($status ?? 'all') === 'completed' ? 'checked' : '' }} onchange="$('#orders-filter-form').submit();">
                                 <label class="btn {{ ($status ?? 'all') === 'completed' ? 'btn-success text-white' : 'btn-outline-success' }} px-3" for="btnStatusCompleted">Completed</label>
+
+                                <input type="radio" class="btn-check" name="status" id="btnStatusCancelled" value="cancelled" autocomplete="off" {{ ($status ?? 'all') === 'cancelled' ? 'checked' : '' }} onchange="$('#orders-filter-form').submit();">
+                                <label class="btn {{ ($status ?? 'all') === 'cancelled' ? 'btn-danger text-white' : 'btn-outline-danger' }} px-2" for="btnStatusCancelled">Cancelled</label>
                             </div>
 
                             {{-- Hidden for now: Source Filter Pills (All / In-House / Outsourced)
@@ -561,11 +580,12 @@
                             $patient = $ord->patient;
                             $firstSpecimen = $ord->specimens->first();
                             $stateVal = $ord->status->value ?? 'ordered';
-                            $isCompleted = in_array($stateVal, ['verified', 'released', 'delivered'], true);
-                            $isResulted = $stateVal === 'resulted';
-                            $isInProcess = $stateVal === 'in_process';
-                            $isCollected = ($firstSpecimen && $firstSpecimen->collected_at) || in_array($stateVal, ['collected', 'received', 'in_process', 'resulted', 'verified', 'released', 'delivered'], true);
-                            $rowClass = $isCompleted ? 'row-completed' : ($isCollected ? 'row-collected' : 'row-pending');
+                            $orderCancelled = $stateVal === 'cancelled' || (bool) ($ord->bill?->is_cancelled ?? false);
+                            $isCompleted = ! $orderCancelled && in_array($stateVal, ['verified', 'released', 'delivered'], true);
+                            $isResulted = ! $orderCancelled && $stateVal === 'resulted';
+                            $isInProcess = ! $orderCancelled && $stateVal === 'in_process';
+                            $isCollected = ! $orderCancelled && (($firstSpecimen && $firstSpecimen->collected_at) || in_array($stateVal, ['collected', 'received', 'in_process', 'resulted', 'verified', 'released', 'delivered'], true));
+                            $rowClass = $orderCancelled ? 'row-cancelled' : ($isCompleted ? 'row-completed' : ($isCollected ? 'row-collected' : 'row-pending'));
                             $doctorName = $patient?->referring_doctor ?: 'Dr. Self';
                             $items = $ord->items;
                         @endphp
@@ -573,6 +593,8 @@
                         @if($items->isNotEmpty())
                             @foreach($items as $item)
                                 @php
+                                    $itemCancelled = $orderCancelled || $item->isCancelled();
+                                    $effectiveRowClass = $itemCancelled ? 'row-cancelled' : $rowClass;
                                     $isOutsourced = $item->is_outsource || str_contains(strtolower($item->service?->service ?? ''), 'outsource');
                                     $receiptUrl = route('lab.billing.receipt', $ord->id);
                                     $barcodeUrl = route('lab.billing.barcode', $ord->id);
@@ -581,7 +603,7 @@
                                     $printPdfUrl = route('lab.reports.print', $ord->id);
                                     $downloadPdfUrl = route('lab.reports.pdf', $ord->id);
                                 @endphp
-                                <tr class="order-item-row {{ $rowClass }}" data-order-id="{{ $ord->id }}" data-item-id="{{ $item->id }}" data-url="{{ $resultUrl }}">
+                                <tr class="order-item-row {{ $effectiveRowClass }}" data-order-id="{{ $ord->id }}" data-item-id="{{ $item->id }}" data-url="{{ $itemCancelled ? '' : $resultUrl }}">
                                     <!-- 1. Bill ID -->
                                     <td class="text-center text-nowrap">
                                         <a href="javascript:void(0)" onclick="printDirectPreview('{{ $receiptUrl }}')" class="bill-id-link" title="Click to view & print bill receipt">
@@ -613,18 +635,22 @@
 
                                     <!-- 6. Investigation -->
                                     <td>
-                                        <span class="fw-semibold text-dark">{{ $item->service?->service ?: 'Investigation #'.$item->service_id }}</span>
-                                        @if($isOutsourced)
+                                        <span class="fw-semibold {{ $itemCancelled ? 'text-decoration-line-through text-danger' : 'text-dark' }}">{{ $item->service?->service ?: 'Investigation #'.$item->service_id }}</span>
+                                        @if($itemCancelled)
+                                            <span class="badge bg-danger ms-1" style="font-size: 9.5px; font-weight: 500; vertical-align: middle;">Cancelled</span>
+                                        @elseif($isOutsourced)
                                             <span class="badge bg-danger ms-1" style="font-size: 9.5px; font-weight: 500; vertical-align: middle;">Outsourced</span>
                                         @endif
                                     </td>
 
                                     <!-- 7. Sample ID -->
-                                    <td class="text-center text-nowrap sample-col-{{ $ord->id }}">
+                                    <td class="text-center text-nowrap {{ $itemCancelled ? '' : 'sample-col-'.$ord->id }}">
                                         @php
                                             $sampleBarcode = $firstSpecimen?->barcode ?: $ord->accession_no;
                                         @endphp
-                                        @if($isCollected && $firstSpecimen)
+                                        @if($itemCancelled)
+                                            <span class="text-muted small">{{ $sampleBarcode }}</span>
+                                        @elseif($isCollected && $firstSpecimen)
                                             <button type="button" class="btn btn-sample-id" onclick="printDirectPreview('{{ $barcodeUrl }}')" title="Click to print tube barcode label">
                                                 {{ $sampleBarcode }}
                                             </button>
@@ -636,8 +662,10 @@
                                     </td>
 
                                     <!-- 8. Reporting -->
-                                    <td class="text-center text-nowrap reporting-col-{{ $ord->id }}">
-                                        @if($isCompleted)
+                                    <td class="text-center text-nowrap {{ $itemCancelled ? '' : 'reporting-col-'.$ord->id }}">
+                                        @if($itemCancelled)
+                                            <span class="text-muted small">-</span>
+                                        @elseif($isCompleted)
                                             <span class="bill-date-text">{{ $ord->updated_at ? $ord->updated_at->format('d/m/y h:i A') : '-' }}</span>
                                         @elseif($isResulted)
                                             <a href="{{ $resultUrl }}" class="btn btn-sm btn-outline-primary" style="font-size: 11px; font-weight: 600; padding: 2px 7px;" title="Edit Results">
@@ -655,8 +683,10 @@
                                     </td>
 
                                     <!-- 9. Approval -->
-                                    <td class="text-center text-nowrap approval-col-{{ $ord->id }}">
-                                        @if($isCompleted)
+                                    <td class="text-center text-nowrap {{ $itemCancelled ? '' : 'approval-col-'.$ord->id }}">
+                                        @if($itemCancelled)
+                                            <span class="text-muted small">-</span>
+                                        @elseif($isCompleted)
                                             <button type="button" class="btn btn-sm btn-outline-success" style="font-size: 11px; padding: 2px 8px;" onclick="openApprovalModal({{ $ord->id }}, '{{ $ord->accession_no }}', '{{ addslashes($patient?->full_name ?: ($patient?->Fname.' '.$patient?->Lname)) }}', '{{ $patient?->uhid ?: $patient?->id }}', '{{ addslashes($doctorName) }}', '{{ $reportUrl }}', '{{ $resultUrl }}', 'completed')" title="Click to view approved report">
                                                 <i class="uil uil-check-circle text-success me-1"></i>{{ $ord->updated_at ? $ord->updated_at->format('d/m/y h:i A') : 'Approved' }}
                                             </button>
@@ -674,8 +704,12 @@
                                     </td>
 
                                     <!-- 10. Report Status -->
-                                    <td class="text-center text-nowrap status-col-{{ $ord->id }}">
-                                        @if($isCompleted)
+                                    <td class="text-center text-nowrap {{ $itemCancelled ? '' : 'status-col-'.$ord->id }}">
+                                        @if($itemCancelled)
+                                            <span class="status-badge status-badge-cancelled">
+                                                <i class="uil uil-times-circle me-1"></i>Cancelled
+                                            </span>
+                                        @elseif($isCompleted)
                                             <span class="status-badge status-badge-completed">
                                                 <i class="uil uil-check-circle me-1"></i>Completed
                                             </span>
@@ -699,8 +733,14 @@
                                     </td>
 
                                     <!-- 11. Action -->
-                                    <td class="text-center text-nowrap action-col-{{ $ord->id }}">
-                                        @if($isCompleted)
+                                    <td class="text-center text-nowrap {{ $itemCancelled ? '' : 'action-col-'.$ord->id }}">
+                                        @if($itemCancelled)
+                                            <div class="d-inline-flex align-items-center gap-1">
+                                                <button type="button" class="btn btn-mini-receipt" onclick="printDirectPreview('{{ $receiptUrl }}')" title="Print Bill Receipt">
+                                                    <i class="uil uil-receipt me-1"></i>Bill
+                                                </button>
+                                            </div>
+                                        @elseif($isCompleted)
                                             <div class="d-inline-flex align-items-center gap-1">
                                                 <a href="{{ $printPdfUrl }}" target="_blank" class="btn btn-action-print" title="Print Report (PDF)">
                                                     <i class="uil uil-print me-1"></i>Print
@@ -782,7 +822,11 @@
                                 <td class="text-center text-nowrap reporting-col-{{ $ord->id }}"></td>
                                 <td class="text-center text-nowrap approval-col-{{ $ord->id }}"></td>
                                 <td class="text-center text-nowrap status-col-{{ $ord->id }}">
-                                    @if($isCompleted)
+                                    @if($orderCancelled)
+                                        <span class="status-badge status-badge-cancelled">
+                                            <i class="uil uil-times-circle me-1"></i>Cancelled
+                                        </span>
+                                    @elseif($isCompleted)
                                         <span class="status-badge status-badge-completed">
                                             <i class="uil uil-check-circle me-1"></i>Completed
                                         </span>

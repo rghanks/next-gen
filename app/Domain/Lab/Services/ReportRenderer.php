@@ -64,6 +64,7 @@ class ReportRenderer
             'patient',
             'visit',
             'items.service',
+            'items.legacyGenBill',
             'items.resultValues.parameter.service',
             'items.specimens',
             'specimens',

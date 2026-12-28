@@ -1168,9 +1168,9 @@ class BillingController extends Controller
                 }
             }
 
-            // If any active items were omitted from the services array, mark them cancelled
+            // If any active items were omitted from the submitted services array, mark them cancelled
             $omitted = array_diff($existingGenBillIds, $processedExistingIds);
-            if (! empty($omitted) && ! empty($submittedServices)) {
+            if (! empty($omitted) && array_key_exists('services', $validated)) {
                 PatientGenBill::whereIn('id', $omitted)
                     ->where('bill_id', $bill->id)
                     ->update([

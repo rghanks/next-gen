@@ -57,9 +57,9 @@
     $effectiveBottomMargin = isset($bottomMargin) ? $bottomMargin : ($hasFooterImage ? 0 : ($withLetterhead ? 4 : ($labSetting->print_bottom_margin ?? 20)));
     $pdfPageHeight = max(180, 297 - $effectiveTopMargin - $effectiveBottomMargin - 2);
 
-    // Filter Items to Report (Exclude cancelled, exclude tests where all parameters are unchecked, support specific selected item)
+    // Filter Items to Report (Exclude cancelled in lab_order_items or legacy patient_gen_bill, exclude tests where all parameters are unchecked, support specific selected item)
     $reportItems = $order->items->filter(function ($item) {
-        if ($item->status === \App\Domain\Lab\States\LabState::CANCELLED) {
+        if ($item->isCancelled()) {
             return false;
         }
         if ($item->resultValues->isNotEmpty()) {

@@ -1630,7 +1630,6 @@ input[switch="dark"]:checked + label {
     justify-content: center;
     z-index: 2050;
     padding: 16px;
-    backdrop-filter: blur(2px);
 }
 
 .lis-modal {

@@ -366,13 +366,15 @@
     .lis-modal-overlay {
         position: fixed;
         inset: 0;
-        background: rgba(0,0,0,0.5);
+        background: rgba(15, 23, 42, 0.55);
         display: none;
         align-items: center;
         justify-content: center;
-        z-index: 2000;
+        z-index: 2050;
         padding: 16px;
         overflow-y: auto;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
     }
     .lis-modal-box {
         background: #ffffff;

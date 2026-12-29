@@ -80,7 +80,7 @@
         $printable = $item->resultValues->filter(fn($v) => (bool) ($v->include_in_print ?? true));
         return max(1, $printable->count());
     });
-    $isSinglePageFit = ($totalParamCount <= 16);
+    $isSinglePageFit = ($totalParamCount <= 20);
 
     // Determine Combine Print Mode
     $combineReports = $combineReports ?? (request()->has('combine') ? request()->boolean('combine') : (bool) ($labSetting->combine_reports_on_print ?? false));
@@ -147,11 +147,11 @@
             $headerBlockMm = 20;
         }
     }
-    $patientBoxMm = 24;
-    $tableOverheadMm = 22; // thead + dept heading + test title + end-of-report divider
+    $patientBoxMm = 28;
+    $tableOverheadMm = 25; // thead + dept heading + test title + end-of-report divider
     $availableRowsMm = max(40, $pdfPageHeight - $bottomReserveMm - $headerBlockMm - $patientBoxMm - $tableOverheadMm);
-    // At 9pt DejaVu Sans, line-height 1.2, padding 1.5px top/bottom ≈ 5.1mm per row (use 5.4mm safety factor)
-    $estimatedRowMm = 5.4;
+    // At 9pt DejaVu Sans, line-height 1.32, padding 2.8px top/bottom ≈ 5.8mm per row (use 6.0mm safety factor)
+    $estimatedRowMm = 6.0;
     $maxRowsPerPage = max(8, (int) floor($availableRowsMm / $estimatedRowMm));
     $pages = [];
 
@@ -268,7 +268,7 @@
 
             // Height of this test when added to the current page vs starting a new page
             $deptMmOnCurrent = empty($currentPage) ? 8.0 : (($itemDept !== $currentDeptOnPage) ? 9.0 : 0.0);
-            $itemBodyMm = 7.5 + ($valCount * 5.2) + $tplExtraMm + 8.5; // test title + rows + template + End of Report divider
+            $itemBodyMm = 8.5 + ($valCount * 6.0) + $tplExtraMm + 9.5; // test title + rows + template + End of Report divider
 
             if (!empty($currentPage) && ($currentMm + $deptMmOnCurrent + $itemBodyMm > $combinedBudgetMm)) {
                 $pages[] = $currentPage;
@@ -428,8 +428,8 @@
         /* Demographic Box */
         .patient-demographic-box {
             border: 1px solid #000000;
-            padding: 2px 6px;
-            margin-bottom: 3px;
+            padding: 4px 8px;
+            margin-bottom: 5px;
             background-color: #ffffff;
             page-break-inside: avoid;
         }
@@ -441,9 +441,9 @@
 
         .demographic-table td {
             vertical-align: top;
-            padding: 1px 3px;
+            padding: 2px 4px;
             font-size: 9.5pt;
-            line-height: 1.2;
+            line-height: 1.28;
         }
 
         .demographic-table .field-label {
@@ -469,7 +469,7 @@
             font-weight: 800;
             letter-spacing: 0.5px;
             text-transform: uppercase;
-            margin: 3px 0 3px 0;
+            margin: 5px 0 4px 0;
             color: #000000;
             page-break-inside: avoid;
         }
@@ -478,7 +478,7 @@
         .report-results-table {
             width: 100%;
             border-collapse: collapse;
-            margin-bottom: 2px;
+            margin-bottom: 4px;
         }
 
         .report-results-table thead tr {
@@ -487,7 +487,7 @@
         }
 
         .report-results-table thead th {
-            padding: 3px 5px;
+            padding: 4.5px 6px;
             font-size: 9.5pt;
             font-weight: 700;
             color: #000000;
@@ -498,7 +498,7 @@
         .report-results-table tbody tr.test-header-row td {
             font-weight: 800;
             font-size: 10.5pt;
-            padding: 5px 5px 2px 5px;
+            padding: 7px 6px 3.5px 6px;
             color: #000000;
             background-color: transparent;
             border: none;
@@ -517,11 +517,11 @@
         }
 
         .report-results-table tbody tr.param-row td {
-            padding: 1.5px 5px;
+            padding: 2.8px 6px;
             font-size: 9pt;
             vertical-align: middle;
             border: none;
-            line-height: 1.2;
+            line-height: 1.32;
             font-weight: normal;
         }
 
@@ -557,7 +557,7 @@
 
         .test-end-row td {
             border: none !important;
-            padding: 4px 0 6px 0 !important;
+            padding: 6px 0 8px 0 !important;
             background: transparent !important;
             text-align: center !important;
         }

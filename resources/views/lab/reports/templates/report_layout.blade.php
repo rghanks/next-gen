@@ -147,11 +147,11 @@
             $headerBlockMm = 20;
         }
     }
-    $patientBoxMm = 28;
-    $tableOverheadMm = 25; // thead + dept heading + test title + end-of-report divider
+    $patientBoxMm = 26;
+    $tableOverheadMm = 24; // thead + dept heading + test title + end-of-report divider
     $availableRowsMm = max(40, $pdfPageHeight - $bottomReserveMm - $headerBlockMm - $patientBoxMm - $tableOverheadMm);
-    // At 9pt DejaVu Sans, line-height 1.32, padding 2.8px top/bottom ≈ 5.8mm per row (use 6.0mm safety factor)
-    $estimatedRowMm = 6.0;
+    // Conservative per-row height estimate for DomPDF DejaVu Sans 9pt (line-height 1.26, padding 2.2px top/bottom)
+    $estimatedRowMm = 5.9;
     $maxRowsPerPage = max(8, (int) floor($availableRowsMm / $estimatedRowMm));
     $pages = [];
 
@@ -204,8 +204,8 @@
     } else {
         // Combined mode: pack tests into pages using actual vertical height budget (in mm)
         // so multi-test overhead (dept headers, test titles, End of Report dividers, templates) never overflows DomPDF.
-        $combinedTheadMm = 8.0;
-        $combinedSafetyMm = 6.0;
+        $combinedTheadMm = 8.5;
+        $combinedSafetyMm = 12.0;
         $combinedBudgetMm = max(40.0, $pdfPageHeight - $bottomReserveMm - $headerBlockMm - $patientBoxMm - $combinedTheadMm - $combinedSafetyMm);
         $currentPage = [];
         $currentMm = 0.0;
@@ -267,8 +267,8 @@
             }
 
             // Height of this test when added to the current page vs starting a new page
-            $deptMmOnCurrent = empty($currentPage) ? 8.0 : (($itemDept !== $currentDeptOnPage) ? 9.0 : 0.0);
-            $itemBodyMm = 8.5 + ($valCount * 6.0) + $tplExtraMm + 9.5; // test title + rows + template + End of Report divider
+            $deptMmOnCurrent = empty($currentPage) ? 8.5 : (($itemDept !== $currentDeptOnPage) ? 10.0 : 0.0);
+            $itemBodyMm = 9.0 + ($valCount * 5.9) + $tplExtraMm + 9.0; // test title + rows + template + End of Report divider
 
             if (!empty($currentPage) && ($currentMm + $deptMmOnCurrent + $itemBodyMm > $combinedBudgetMm)) {
                 $pages[] = $currentPage;
@@ -403,10 +403,11 @@
         @else
         .report-page {
             width: 100%;
-            height: {{ $pdfPageHeight - $bottomReserveMm }}mm;
+            height: {{ $pdfPageHeight - 1 }}mm;
             margin: 0;
-            padding: 0 0 {{ $bottomReserveMm }}mm 0;
+            padding: 0;
             position: relative;
+            box-sizing: border-box;
         }
         .report-bottom-block {
             position: absolute;
@@ -428,8 +429,8 @@
         /* Demographic Box */
         .patient-demographic-box {
             border: 1px solid #000000;
-            padding: 4px 8px;
-            margin-bottom: 5px;
+            padding: 3px 7px;
+            margin-bottom: 4px;
             background-color: #ffffff;
             page-break-inside: avoid;
         }
@@ -441,9 +442,9 @@
 
         .demographic-table td {
             vertical-align: top;
-            padding: 2px 4px;
+            padding: 1.5px 3px;
             font-size: 9.5pt;
-            line-height: 1.28;
+            line-height: 1.24;
         }
 
         .demographic-table .field-label {
@@ -469,7 +470,7 @@
             font-weight: 800;
             letter-spacing: 0.5px;
             text-transform: uppercase;
-            margin: 5px 0 4px 0;
+            margin: 4px 0 3px 0;
             color: #000000;
             page-break-inside: avoid;
         }
@@ -478,7 +479,7 @@
         .report-results-table {
             width: 100%;
             border-collapse: collapse;
-            margin-bottom: 4px;
+            margin-bottom: 2px;
         }
 
         .report-results-table thead tr {
@@ -487,7 +488,7 @@
         }
 
         .report-results-table thead th {
-            padding: 4.5px 6px;
+            padding: 3.5px 6px;
             font-size: 9.5pt;
             font-weight: 700;
             color: #000000;
@@ -498,7 +499,7 @@
         .report-results-table tbody tr.test-header-row td {
             font-weight: 800;
             font-size: 10.5pt;
-            padding: 7px 6px 3.5px 6px;
+            padding: 5.5px 6px 2.5px 6px;
             color: #000000;
             background-color: transparent;
             border: none;
@@ -517,11 +518,11 @@
         }
 
         .report-results-table tbody tr.param-row td {
-            padding: 2.8px 6px;
+            padding: 2.2px 6px;
             font-size: 9pt;
             vertical-align: middle;
             border: none;
-            line-height: 1.32;
+            line-height: 1.26;
             font-weight: normal;
         }
 
@@ -557,7 +558,7 @@
 
         .test-end-row td {
             border: none !important;
-            padding: 6px 0 8px 0 !important;
+            padding: 4px 0 5px 0 !important;
             background: transparent !important;
             text-align: center !important;
         }

@@ -362,7 +362,12 @@
         color: #ffffff !important;
     }
 
-    /* Modal Overlay */
+    body.modal-open .flag-ll,
+    body.modal-open .flag-hh {
+        animation: none !important;
+    }
+
+    /* Modal Overlay (for simple custom overlays) */
     .lis-modal-overlay {
         position: fixed;
         inset: 0;
@@ -372,7 +377,6 @@
         justify-content: center;
         z-index: 2050;
         padding: 16px;
-        overflow-y: auto;
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
@@ -381,12 +385,24 @@
         border-radius: 6px;
         width: 480px;
         max-width: 100%;
-        max-height: calc(100vh - 32px);
         margin: auto;
-        display: flex;
-        flex-direction: column;
         box-shadow: 0 10px 25px rgba(0,0,0,0.2);
         overflow: hidden;
+    }
+
+    /* Admin Edit Parameter Bootstrap Modal */
+    #admin-edit-param-modal .modal-dialog {
+        max-width: 1120px;
+        width: calc(100% - 2rem);
+    }
+    #admin-edit-param-modal .modal-content {
+        border: 0;
+        border-radius: 6px;
+        box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+        overflow: hidden;
+    }
+    #admin-edit-param-modal .modal-body {
+        padding: 1rem;
     }
     /* Drag & Drop Row Reordering */
     .drag-handle-cell {
@@ -910,13 +926,14 @@
 <!-- ══════════════════════════════════════════════════════════════ -->
 <!-- ADMIN: EDIT PARAMETER CONFIGURATION (SYNCED WITH MASTER)       -->
 <!-- ══════════════════════════════════════════════════════════════ -->
-<div id="admin-edit-param-modal" class="lis-modal-overlay">
-    <div class="lis-modal-box" style="width: 1120px; max-width: 100%;">
-        <div class="p-3 text-white d-flex justify-content-between align-items-center flex-shrink-0" style="background: #252f4a;">
-            <h6 class="m-0 fw-bold"><i class="uil uil-edit me-1"></i> Edit Parameter Configuration (Synced with Master)</h6>
-            <button type="button" class="btn-close btn-close-white" onclick="$('#admin-edit-param-modal').hide()"></button>
-        </div>
-        <div class="p-3" style="flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable;">
+<div class="modal" id="admin-edit-param-modal" tabindex="-1" aria-labelledby="adminEditParamModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header p-3 text-white border-0" style="background: #252f4a;">
+                <h6 class="modal-title m-0 fw-bold" id="adminEditParamModalLabel"><i class="uil uil-edit me-1"></i> Edit Parameter Configuration (Synced with Master)</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-3">
             <input type="hidden" id="edit-param-order-item-id">
             <input type="hidden" id="edit-param-id">
             <input type="hidden" id="edit-param-input-type" value="numeric">
@@ -1137,10 +1154,11 @@
                 </div>
             </div>
             <div class="d-flex justify-content-end gap-2 mt-3">
-                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="$('#admin-edit-param-modal').hide()">Cancel</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
                 <button type="button" id="btn-admin-save-param" class="btn btn-sm btn-primary fw-semibold">
                     <i class="uil uil-save me-1"></i> Save &amp; Sync Master
                 </button>
+            </div>
             </div>
         </div>
     </div>
@@ -1746,14 +1764,23 @@
         });
     }
 
-    function syncEntryInputTypeUI() {
+    function syncEntryInputTypeUI(animate = true) {
         const ie = $('input[name="entry_input_element"]:checked').val() || 'input';
         const sub = $('input[name="entry_sub_input_type"]:checked').val() || 'numeric';
 
+        const toggleEl = (selector, show) => {
+            const el = $(selector).stop(true, true);
+            if (!animate) {
+                show ? el.show() : el.hide();
+            } else {
+                show ? el.slideDown(100) : el.slideUp(100);
+            }
+        };
+
         if (ie === 'input') {
-            $('#entry-input-sub-box').slideDown(100);
-            $('#edit-param-options-box').slideUp(100);
-            $('#edit-param-formula-box').slideUp(100);
+            toggleEl('#entry-input-sub-box', true);
+            toggleEl('#edit-param-options-box', false);
+            toggleEl('#edit-param-formula-box', false);
             if (sub === 'text') {
                 $('#entry-sub-numeric-fields').hide();
                 $('#edit-param-input-type').val('text');
@@ -1762,24 +1789,32 @@
                 $('#edit-param-input-type').val('numeric');
             }
         } else if (ie === 'select') {
-            $('#entry-input-sub-box').slideUp(100);
-            $('#edit-param-options-box').slideDown(100);
-            $('#edit-param-formula-box').slideUp(100);
+            toggleEl('#entry-input-sub-box', false);
+            toggleEl('#edit-param-options-box', true);
+            toggleEl('#edit-param-formula-box', false);
             $('#edit-param-input-type').val('options');
         } else if (ie === 'textarea') {
-            $('#entry-input-sub-box').slideUp(100);
-            $('#edit-param-options-box').slideUp(100);
-            $('#edit-param-formula-box').slideUp(100);
+            toggleEl('#entry-input-sub-box', false);
+            toggleEl('#edit-param-options-box', false);
+            toggleEl('#edit-param-formula-box', false);
             $('#edit-param-input-type').val('text');
         } else if (ie === 'formula') {
-            $('#entry-input-sub-box').slideUp(100);
-            $('#edit-param-options-box').slideUp(100);
-            $('#edit-param-formula-box').slideDown(100);
+            toggleEl('#entry-input-sub-box', false);
+            toggleEl('#edit-param-options-box', false);
+            toggleEl('#edit-param-formula-box', true);
             $('#edit-param-input-type').val('formula');
         }
     }
 
-    $('input[name="entry_input_element"], input[name="entry_sub_input_type"]').on('change', syncEntryInputTypeUI);
+    $('input[name="entry_input_element"], input[name="entry_sub_input_type"]').on('change', function() {
+        syncEntryInputTypeUI(true);
+    });
+
+    function getAdminEditParamModal() {
+        const el = document.getElementById('admin-edit-param-modal');
+        if (!el || typeof bootstrap === 'undefined' || !bootstrap.Modal) return null;
+        return bootstrap.Modal.getOrCreateInstance(el);
+    }
 
     function applyEntryBioRefType(refType) {
         $('.entry-rg-low, .entry-rg-crit-low, .entry-rg-high, .entry-rg-crit-high')
@@ -1880,7 +1915,7 @@
             if (pType === 'text') $('#entry-sub-text').prop('checked', true);
             else $('#entry-sub-numeric').prop('checked', true);
         }
-        syncEntryInputTypeUI();
+        syncEntryInputTypeUI(false);
 
         const unitSel = $('#edit-param-unit');
         if (unitVal !== '' && unitSel.find('option').filter((_, o) => o.value.toLowerCase() === unitVal.toLowerCase()).length === 0) {
@@ -1910,7 +1945,12 @@
         if (document.activeElement && typeof document.activeElement.blur === 'function') {
             document.activeElement.blur();
         }
-        $('#admin-edit-param-modal').css('display', 'flex');
+        const editModal = getAdminEditParamModal();
+        if (editModal) {
+            editModal.show();
+        } else {
+            $('#admin-edit-param-modal').show();
+        }
     });
 
     const ENTRY_AGE_BRACKETS = [
@@ -2180,7 +2220,12 @@
                     activeAdminRow.find('.param-input').trigger('change');
                 }
 
-                $('#admin-edit-param-modal').hide();
+                const editModal = getAdminEditParamModal();
+                if (editModal) {
+                    editModal.hide();
+                } else {
+                    $('#admin-edit-param-modal').hide();
+                }
                 if (window.lisToast) {
                     window.lisToast(res.message || 'Parameter updated and synced.', 'success');
                 }

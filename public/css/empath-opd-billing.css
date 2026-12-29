@@ -791,25 +791,6 @@ body {
 .investigation-list-results li.active {
     background-color: var(--brand-teal-soft);
 }
-    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
-}
-
-.investigation-list-results li {
-    padding: 6px 12px;
-    font-size: 12px;
-    border-bottom: 1px solid #f1f5f9;
-    cursor: pointer;
-    color: var(--brand-slate);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    transition: background-color 0.1s;
-}
-
-.investigation-list-results li:hover,
-.investigation-list-results li.active {
-    background-color: #e2e8f0;
-}
 
 .investigation-list-results li:last-child {
     border-bottom: none;

@@ -1,73 +1,8 @@
 <?php
-
-declare(strict_types=1);
-
-namespace App\Http\Controllers;
-
-use App\Services\Licensing\HardwareFingerprint;
-use App\Services\Licensing\LicenseManager;
-use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\View\View;
-
-class LicenseController extends Controller
-{
-    /**
-     * Show the license activation / management screen.
-     */
-    public function activate(): View
-    {
-        $status = LicenseManager::verify(true);
-        $machineId = HardwareFingerprint::getMachineId();
-
-        return view('license.activate', [
-            'status' => $status,
-            'machineId' => $machineId,
-        ]);
-    }
-
-    /**
-     * Process license submission (file upload or pasted string).
-     */
-    public function submit(Request $request): RedirectResponse
-    {
-        $content = '';
-
-        if ($request->hasFile('license_file')) {
-            $file = $request->file('license_file');
-            if ($file && $file->isValid()) {
-                $content = (string) file_get_contents($file->getRealPath());
-            }
-        } elseif ($request->filled('license_key')) {
-            $content = (string) $request->input('license_key');
-        }
-
-        if (empty(trim($content))) {
-            return redirect()
-                ->route('license.activate')
-                ->with('error', 'Please provide a license file or paste the license key block.');
-        }
-
-        $result = LicenseManager::install($content);
-
-        if ($result['success']) {
-            return redirect()
-                ->route('lab.billing.index')
-                ->with('success', $result['message']);
-        }
-
-        return redirect()
-            ->route('license.activate')
-            ->with('error', $result['message']);
-    }
-
-    /**
-     * Return machine ID as JSON.
-     */
-    public function machineId(): \Illuminate\Http\JsonResponse
-    {
-        return response()->json([
-            'machine_id' => HardwareFingerprint::getMachineId(),
-        ]);
-    }
-}
+/*   __________________________________________________
+    |  Obfuscated by YAK Pro - Php Obfuscator  3.0.2   |
+    |              on 2026-12-29 16:55:35              |
+    |    GitHub: https://github.com/pk-fr/yakpro-po    |
+    |__________________________________________________|
+*/
+ declare (strict_types=1); namespace App\Http\Controllers; use App\Services\Licensing\HardwareFingerprint; use App\Services\Licensing\LicenseManager; use Illuminate\Http\RedirectResponse; use Illuminate\Http\Request; use Illuminate\View\View; class LicenseController extends Controller { public function activate(): View { $status = LicenseManager::verify(true); $machineId = HardwareFingerprint::getMachineId(); return view("\x6c\x69\x63\x65\156\x73\145\x2e\x61\x63\164\x69\x76\141\x74\x65", ["\163\x74\141\x74\165\x73" => $status, "\x6d\141\x63\x68\x69\156\x65\x49\x64" => $machineId]); } public function submit(Request $request): RedirectResponse { $content = ''; if ($request->hasFile("\154\151\143\145\156\x73\145\137\x66\151\154\x65")) { $file = $request->file("\x6c\151\143\x65\x6e\x73\145\x5f\146\151\154\145"); if ($file && $file->isValid()) { $content = (string) file_get_contents($file->getRealPath()); } } elseif ($request->filled("\154\151\x63\145\156\x73\x65\x5f\153\145\x79")) { $content = (string) $request->input("\154\x69\x63\x65\156\163\x65\137\153\x65\x79"); } if (empty(trim($content))) { return redirect()->route("\x6c\x69\x63\x65\156\163\x65\56\x61\x63\x74\x69\x76\141\164\145")->with("\145\162\x72\x6f\x72", "\120\x6c\x65\141\163\145\40\x70\x72\x6f\x76\151\x64\x65\x20\x61\x20\x6c\151\143\x65\x6e\x73\x65\40\146\x69\154\145\x20\x6f\x72\x20\160\x61\163\164\x65\40\x74\x68\145\40\x6c\x69\143\145\156\163\145\40\x6b\x65\171\40\142\154\x6f\143\153\56"); } $result = LicenseManager::install($content); if ($result["\x73\x75\x63\143\x65\163\163"]) { return redirect()->route("\154\141\x62\56\142\x69\x6c\154\151\156\x67\x2e\x69\x6e\144\x65\170")->with("\x73\x75\x63\143\145\163\x73", $result["\155\x65\x73\163\141\147\145"]); } return redirect()->route("\x6c\x69\143\x65\156\163\x65\x2e\x61\143\x74\151\166\x61\164\145")->with("\x65\x72\x72\157\x72", $result["\x6d\145\163\163\x61\147\x65"]); } public function machineId(): \Illuminate\Http\JsonResponse { return response()->json(["\x6d\141\x63\150\x69\x6e\x65\x5f\151\144" => HardwareFingerprint::getMachineId()]); } }

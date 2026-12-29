@@ -1,71 +1,8 @@
 <?php
-
-declare(strict_types=1);
-
-namespace App\Domain\Lab\Services;
-
-use App\Domain\Lab\Models\LabBillSequence;
-use Carbon\Carbon;
-
-class BillNumberGenerator
-{
-    /**
-     * Get the current financial year string (e.g., "2026-27" if April-March, or current year).
-     */
-    public function currentFinancialYear(?Carbon $date = null): string
-    {
-        $date = $date ?? Carbon::now();
-        $year = (int) $date->format('Y');
-        $month = (int) $date->format('n');
-
-        // Indian Financial Year: April 1 to March 31
-        if ($month >= 4) {
-            $nextYear = ($year + 1) % 100;
-
-            return sprintf('%d-%02d', $year, $nextYear);
-        }
-
-        $prevYear = $year - 1;
-        $currentYearShort = $year % 100;
-
-        return sprintf('%d-%02d', $prevYear, $currentYearShort);
-    }
-
-    /**
-     * Generate the next concurrency-safe bill sequence number within an active transaction.
-     */
-    public function nextNumber(string $prefix = 'LB', ?string $financialYear = null): int
-    {
-        $fy = $financialYear ?? $this->currentFinancialYear();
-
-        $sequence = LabBillSequence::where('prefix', $prefix)
-            ->where('financial_year', $fy)
-            ->lockForUpdate()
-            ->first();
-
-        if (! $sequence) {
-            $sequence = LabBillSequence::create([
-                'prefix' => $prefix,
-                'financial_year' => $fy,
-                'last_number' => 0,
-            ]);
-            // Re-lock
-            $sequence = LabBillSequence::where('id', $sequence->id)
-                ->lockForUpdate()
-                ->firstOrFail();
-        }
-
-        $sequence->last_number += 1;
-        $sequence->save();
-
-        return (int) $sequence->last_number;
-    }
-
-    /**
-     * Format a display bill number (e.g., "LB/26-27/000123").
-     */
-    public function formatBillNumber(string $prefix, string $fy, int $number): string
-    {
-        return sprintf('%s/%s/%06d', $prefix, $fy, $number);
-    }
-}
+/*   __________________________________________________
+    |  Obfuscated by YAK Pro - Php Obfuscator  3.0.2   |
+    |              on 2026-12-29 16:55:37              |
+    |    GitHub: https://github.com/pk-fr/yakpro-po    |
+    |__________________________________________________|
+*/
+ declare (strict_types=1); namespace App\Domain\Lab\Services; use App\Domain\Lab\Models\LabBillSequence; use Carbon\Carbon; class BillNumberGenerator { public function currentFinancialYear(?Carbon $date = null): string { $date = $date ?? Carbon::now(); $year = (int) $date->format("\131"); $month = (int) $date->format("\156"); if ($month >= 4) { $nextYear = ($year + 1) % 100; return sprintf("\x25\144\55\x25\60\62\x64", $year, $nextYear); } $prevYear = $year - 1; $currentYearShort = $year % 100; return sprintf("\x25\x64\55\x25\x30\x32\144", $prevYear, $currentYearShort); } public function nextNumber(string $prefix = "\114\102", ?string $financialYear = null): int { $fy = $financialYear ?? $this->currentFinancialYear(); $sequence = LabBillSequence::where("\x70\162\x65\x66\151\170", $prefix)->where("\x66\x69\156\141\156\143\151\x61\x6c\x5f\171\x65\141\x72", $fy)->lockForUpdate()->first(); if (!$sequence) { $sequence = LabBillSequence::create(["\160\162\x65\x66\151\170" => $prefix, "\146\151\x6e\141\156\x63\151\141\154\137\171\145\141\x72" => $fy, "\x6c\141\x73\164\137\156\x75\x6d\x62\x65\162" => 0]); $sequence = LabBillSequence::where("\x69\144", $sequence->id)->lockForUpdate()->firstOrFail(); } $sequence->last_number += 1; $sequence->save(); return (int) $sequence->last_number; } public function formatBillNumber(string $prefix, string $fy, int $number): string { return sprintf("\x25\x73\x2f\x25\x73\x2f\45\x30\66\x64", $prefix, $fy, $number); } }

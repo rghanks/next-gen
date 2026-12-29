@@ -1,71 +1,8 @@
 <?php
-
-declare(strict_types=1);
-
-namespace App\Domain\Lab\Actions;
-
-use App\Domain\Lab\Models\LabOrder;
-use App\Domain\Lab\Models\LabOrderEvent;
-use App\Domain\Lab\Models\LabReport;
-use App\Domain\Lab\Services\ReportRenderer;
-use App\Domain\Lab\States\LabState;
-use Carbon\Carbon;
-use Illuminate\Support\Facades\DB;
-
-class ReleaseReport
-{
-    public function __construct(
-        protected ReportRenderer $reportRenderer
-    ) {}
-
-    /**
-     * Release final diagnostic report and generate immutable stored PDF.
-     */
-    public function execute(int $orderId, int $verifiedBy, string $template = 'standard'): LabReport
-    {
-        return DB::transaction(function () use ($orderId, $verifiedBy, $template) {
-            $order = LabOrder::with(['items', 'patient', 'bill'])->lockForUpdate()->findOrFail($orderId);
-
-            $fromState = $order->status->value;
-            $order->status = LabState::RELEASED;
-            $order->save();
-
-            foreach ($order->items as $item) {
-                $item->status = LabState::RELEASED;
-                $item->save();
-            }
-
-            // Create or update version 1 report
-            $report = LabReport::firstOrCreate(
-                [
-                    'lab_order_id' => $order->id,
-                    'version' => 1,
-                ],
-                [
-                    'template' => $template,
-                    'verified_by' => $verifiedBy,
-                    'released_at' => Carbon::now(),
-                ]
-            );
-
-            // Generate immutable PDF and store SHA-256
-            $this->reportRenderer->renderAndStorePdf($order, $report);
-
-            // Audit log
-            LabOrderEvent::create([
-                'order_id' => $order->id,
-                'from_state' => $fromState,
-                'to_state' => LabState::RELEASED->value,
-                'user_id' => $verifiedBy,
-                'meta' => [
-                    'report_id' => $report->id,
-                    'version' => $report->version,
-                    'pdf_sha256' => $report->pdf_sha256,
-                    'released_at' => Carbon::now()->toIso8601String(),
-                ],
-            ]);
-
-            return $report;
-        });
-    }
-}
+/*   __________________________________________________
+    |  Obfuscated by YAK Pro - Php Obfuscator  3.0.2   |
+    |              on 2026-12-29 16:55:36              |
+    |    GitHub: https://github.com/pk-fr/yakpro-po    |
+    |__________________________________________________|
+*/
+ declare (strict_types=1); namespace App\Domain\Lab\Actions; use App\Domain\Lab\Models\LabOrder; use App\Domain\Lab\Models\LabOrderEvent; use App\Domain\Lab\Models\LabReport; use App\Domain\Lab\Services\ReportRenderer; use App\Domain\Lab\States\LabState; use Carbon\Carbon; use Illuminate\Support\Facades\DB; class ReleaseReport { public function __construct(protected ReportRenderer $reportRenderer) { } public function execute(int $orderId, int $verifiedBy, string $template = "\x73\164\x61\156\144\141\162\x64"): LabReport { return DB::transaction(function () use ($orderId, $verifiedBy, $template) { $order = LabOrder::with(["\151\x74\145\x6d\163", "\160\x61\164\x69\x65\x6e\164", "\x62\x69\154\154"])->lockForUpdate()->findOrFail($orderId); $fromState = $order->status->value; $order->status = LabState::RELEASED; $order->save(); foreach ($order->items as $item) { $item->status = LabState::RELEASED; $item->save(); } $report = LabReport::firstOrCreate(["\154\141\142\137\157\162\144\x65\x72\137\151\144" => $order->id, "\x76\145\162\163\151\157\156" => 1], ["\164\x65\155\x70\154\x61\164\145" => $template, "\166\x65\x72\x69\146\151\x65\144\x5f\x62\171" => $verifiedBy, "\162\145\154\x65\x61\163\145\144\x5f\x61\164" => Carbon::now()]); $this->reportRenderer->renderAndStorePdf($order, $report); LabOrderEvent::create(["\x6f\x72\x64\145\x72\137\x69\144" => $order->id, "\x66\162\x6f\x6d\x5f\x73\x74\141\x74\145" => $fromState, "\164\157\137\163\164\141\x74\145" => LabState::RELEASED->value, "\165\163\x65\162\x5f\151\144" => $verifiedBy, "\x6d\145\x74\x61" => ["\x72\x65\x70\x6f\x72\x74\137\151\x64" => $report->id, "\166\x65\x72\163\x69\157\156" => $report->version, "\160\144\x66\137\163\150\141\x32\65\66" => $report->pdf_sha256, "\162\x65\154\x65\x61\x73\x65\144\137\141\164" => Carbon::now()->toIso8601String()]]); return $report; }); } }

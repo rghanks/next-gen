@@ -1,41 +1,8 @@
 <?php
-
-declare(strict_types=1);
-
-namespace App\Http\Controllers;
-
-use App\Services\Licensing\LicenseManager;
-
-abstract class Controller
-{
-    /**
-     * Execute an action on the controller.
-     * Dual-layer license protection: Enforces licensing at the controller level
-     * even if someone removes the VerifyLicense middleware from bootstrap/app.php.
-     */
-    public function callAction($method, $parameters)
-    {
-        // Don't lock the license activation controller itself
-        if (! ($this instanceof LicenseController)) {
-            $status = LicenseManager::verify();
-
-            if (! $status['valid']) {
-                if (request()->expectsJson() || request()->is('api/*') || request()->is('lab/api/*')) {
-                    abort(response()->json([
-                        'success' => false,
-                        'error' => 'LICENSE_REQUIRED',
-                        'message' => $status['message'],
-                        'machine_id' => $status['current_machine_id'],
-                    ], 403));
-                }
-
-                return redirect()
-                    ->route('license.activate')
-                    ->with('license_error', $status['message'])
-                    ->with('license_code', $status['code']);
-            }
-        }
-
-        return $this->{$method}(...array_values($parameters));
-    }
-}
+/*   __________________________________________________
+    |  Obfuscated by YAK Pro - Php Obfuscator  3.0.2   |
+    |              on 2026-12-29 16:55:35              |
+    |    GitHub: https://github.com/pk-fr/yakpro-po    |
+    |__________________________________________________|
+*/
+ declare (strict_types=1); namespace App\Http\Controllers; use App\Services\Licensing\LicenseManager; abstract class Controller { public function callAction($method, $parameters) { if (!$this instanceof LicenseController) { $status = LicenseManager::verify(); if (!$status["\x76\x61\x6c\x69\x64"]) { if (request()->expectsJson() || request()->is("\141\x70\x69\57\52") || request()->is("\154\x61\142\x2f\141\160\151\x2f\52")) { abort(response()->json(["\163\165\143\143\x65\163\163" => false, "\145\x72\x72\157\x72" => "\x4c\111\x43\x45\116\123\x45\x5f\122\105\121\125\111\122\105\104", "\155\x65\x73\x73\141\x67\x65" => $status["\155\x65\163\x73\x61\x67\x65"], "\x6d\x61\x63\150\x69\x6e\145\137\151\x64" => $status["\143\x75\162\x72\x65\156\x74\x5f\155\x61\143\x68\151\x6e\x65\x5f\151\144"]], 403)); } return redirect()->route("\154\151\143\x65\156\x73\145\56\141\x63\x74\151\166\x61\164\x65")->with("\x6c\x69\x63\x65\x6e\163\x65\x5f\145\x72\x72\x6f\162", $status["\x6d\145\x73\163\x61\147\x65"])->with("\154\x69\143\x65\156\x73\145\x5f\x63\x6f\144\145", $status["\143\x6f\144\145"]); } } return $this->{$method}(...array_values($parameters)); } }

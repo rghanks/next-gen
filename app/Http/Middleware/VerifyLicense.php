@@ -1,77 +1,8 @@
 <?php
-
-declare(strict_types=1);
-
-namespace App\Http\Middleware;
-
-use App\Services\Licensing\LicenseManager;
-use Closure;
-use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\Response;
-
-class VerifyLicense
-{
-    /**
-     * Handle an incoming request.
-     *
-     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
-     */
-    public function handle(Request $request, Closure $next): Response
-    {
-        // 1. Skip excluded routes (activation page, uploads, etc.)
-        if ($this->shouldSkip($request)) {
-            return $next($request);
-        }
-
-        // 2. Perform verification
-        $status = LicenseManager::verify();
-
-        if (!$status['valid']) {
-            if ($request->expectsJson() || $request->is('api/*')) {
-                return response()->json([
-                    'success' => false,
-                    'error' => 'LICENSE_REQUIRED',
-                    'code' => $status['code'],
-                    'message' => $status['message'],
-                    'machine_id' => $status['current_machine_id'],
-                ], Response::HTTP_FORBIDDEN);
-            }
-
-            return redirect()
-                ->route('license.activate')
-                ->with('license_error', $status['message'])
-                ->with('license_code', $status['code']);
-        }
-
-        // 3. Share license status with all Blade views for expiring soon banners
-        view()->share('licenseStatus', $status);
-
-        return $next($request);
-    }
-
-    /**
-     * Determine if verification should be skipped for this request.
-     */
-    protected function shouldSkip(Request $request): bool
-    {
-        // Skip debugbar / static / health check routes
-        if ($request->is('_debugbar/*', 'sanctum/*', 'up')) {
-            return true;
-        }
-
-        $excludedNames = config('license.excluded_routes', [
-            'license.activate',
-            'license.submit',
-            'license.upload',
-            'license.machine-id',
-        ]);
-
-        foreach ($excludedNames as $name) {
-            if ($request->routeIs($name)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-}
+/*   __________________________________________________
+    |  Obfuscated by YAK Pro - Php Obfuscator  3.0.2   |
+    |              on 2026-12-29 16:55:36              |
+    |    GitHub: https://github.com/pk-fr/yakpro-po    |
+    |__________________________________________________|
+*/
+ declare (strict_types=1); namespace App\Http\Middleware; use App\Services\Licensing\LicenseManager; use Closure; use Illuminate\Http\Request; use Symfony\Component\HttpFoundation\Response; class VerifyLicense { public function handle(Request $request, Closure $next): Response { if ($this->shouldSkip($request)) { return $next($request); } $status = LicenseManager::verify(); if (!$status["\x76\141\154\151\144"]) { if ($request->expectsJson() || $request->is("\141\x70\x69\x2f\x2a")) { return response()->json(["\x73\x75\x63\x63\x65\163\x73" => false, "\145\162\x72\157\x72" => "\x4c\111\103\105\x4e\123\105\137\x52\105\121\125\x49\122\x45\104", "\143\x6f\144\145" => $status["\x63\x6f\x64\145"], "\155\x65\x73\x73\x61\147\x65" => $status["\155\145\x73\163\141\147\145"], "\x6d\141\x63\x68\x69\156\x65\x5f\x69\144" => $status["\x63\165\162\162\x65\x6e\164\137\155\x61\x63\x68\151\x6e\145\x5f\x69\144"]], Response::HTTP_FORBIDDEN); } return redirect()->route("\154\x69\143\x65\156\163\x65\56\x61\x63\x74\x69\x76\x61\x74\145")->with("\x6c\x69\x63\145\156\163\x65\x5f\x65\162\x72\x6f\x72", $status["\x6d\145\x73\163\x61\147\145"])->with("\154\x69\143\x65\156\x73\145\x5f\143\x6f\144\145", $status["\143\x6f\144\145"]); } view()->share("\x6c\x69\x63\x65\x6e\x73\145\x53\x74\x61\x74\165\163", $status); return $next($request); } protected function shouldSkip(Request $request): bool { if ($request->is("\x5f\x64\x65\x62\x75\x67\x62\141\x72\x2f\x2a", "\x73\x61\156\x63\x74\165\155\x2f\x2a", "\x75\160")) { return true; } $excludedNames = config("\154\151\143\x65\156\x73\x65\56\x65\x78\143\154\x75\144\145\144\137\162\x6f\x75\164\x65\x73", ["\154\151\143\145\x6e\x73\145\x2e\141\x63\x74\151\166\141\164\x65", "\154\x69\x63\145\156\x73\145\56\x73\165\142\155\x69\164", "\154\151\143\145\x6e\x73\145\x2e\165\160\154\157\141\144", "\154\x69\x63\145\x6e\x73\x65\56\x6d\141\x63\x68\x69\x6e\145\55\151\x64"]); foreach ($excludedNames as $name) { if ($request->routeIs($name)) { return true; } } return false; } }

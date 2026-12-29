@@ -1,66 +1,8 @@
 <?php
-
-declare(strict_types=1);
-
-namespace App\Domain\Lab\Actions;
-
-use App\Domain\Lab\Models\LabOrder;
-use App\Domain\Lab\Models\LabOrderEvent;
-use App\Domain\Lab\States\LabState;
-use Carbon\Carbon;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
-
-class ValidateResults
-{
-    /**
-     * Technician first-step sign-off on entered results.
-     */
-    public function execute(int $orderId, int $userId): LabOrder
-    {
-        return DB::transaction(function () use ($orderId, $userId) {
-            $order = LabOrder::with(['items.resultValues'])->lockForUpdate()->findOrFail($orderId);
-
-            if (! in_array($order->status, [LabState::RESULTED, LabState::IN_PROCESS], true)) {
-                throw ValidationException::withMessages([
-                    'order' => ['Only resulted orders can be validated by technician.'],
-                ]);
-            }
-
-            $fromState = $order->status->value;
-
-            // Check that at least one result value exists
-            $totalResults = 0;
-            foreach ($order->items as $item) {
-                $totalResults += $item->resultValues->count();
-            }
-
-            if ($totalResults === 0) {
-                throw ValidationException::withMessages([
-                    'order' => ['Cannot validate an order with no entered result values.'],
-                ]);
-            }
-
-            $order->status = LabState::RESULTED;
-            $order->save();
-
-            foreach ($order->items as $item) {
-                $item->status = LabState::RESULTED;
-                $item->save();
-            }
-
-            LabOrderEvent::create([
-                'order_id' => $order->id,
-                'from_state' => $fromState,
-                'to_state' => LabState::RESULTED->value,
-                'user_id' => $userId,
-                'meta' => [
-                    'step' => 'technician_validation',
-                    'validated_at' => Carbon::now()->toIso8601String(),
-                ],
-            ]);
-
-            return $order;
-        });
-    }
-}
+/*   __________________________________________________
+    |  Obfuscated by YAK Pro - Php Obfuscator  3.0.2   |
+    |              on 2026-12-29 16:55:36              |
+    |    GitHub: https://github.com/pk-fr/yakpro-po    |
+    |__________________________________________________|
+*/
+ declare (strict_types=1); namespace App\Domain\Lab\Actions; use App\Domain\Lab\Models\LabOrder; use App\Domain\Lab\Models\LabOrderEvent; use App\Domain\Lab\States\LabState; use Carbon\Carbon; use Illuminate\Support\Facades\DB; use Illuminate\Validation\ValidationException; class ValidateResults { public function execute(int $orderId, int $userId): LabOrder { return DB::transaction(function () use ($orderId, $userId) { $order = LabOrder::with(["\151\164\145\x6d\163\x2e\162\x65\x73\165\154\x74\x56\141\x6c\x75\x65\163"])->lockForUpdate()->findOrFail($orderId); if (!in_array($order->status, [LabState::RESULTED, LabState::IN_PROCESS], true)) { throw ValidationException::withMessages(["\x6f\162\x64\145\162" => ["\x4f\156\x6c\171\x20\x72\145\x73\x75\154\x74\x65\x64\40\x6f\x72\144\145\162\x73\40\x63\141\x6e\40\142\145\x20\x76\x61\154\151\x64\x61\x74\x65\x64\40\x62\171\40\164\145\x63\x68\x6e\x69\x63\151\x61\x6e\x2e"]]); } $fromState = $order->status->value; $totalResults = 0; foreach ($order->items as $item) { $totalResults += $item->resultValues->count(); } if ($totalResults === 0) { throw ValidationException::withMessages(["\x6f\x72\x64\145\x72" => ["\103\141\156\x6e\157\x74\x20\166\141\x6c\151\144\141\x74\x65\40\141\156\x20\157\x72\144\x65\x72\x20\x77\151\x74\x68\40\156\x6f\x20\145\x6e\x74\145\x72\x65\x64\40\162\x65\163\165\x6c\164\x20\166\141\154\x75\x65\163\x2e"]]); } $order->status = LabState::RESULTED; $order->save(); foreach ($order->items as $item) { $item->status = LabState::RESULTED; $item->save(); } LabOrderEvent::create(["\x6f\x72\x64\x65\x72\x5f\151\x64" => $order->id, "\x66\x72\157\155\137\x73\164\141\164\145" => $fromState, "\x74\x6f\x5f\163\164\x61\164\145" => LabState::RESULTED->value, "\165\163\x65\162\x5f\151\x64" => $userId, "\x6d\145\164\x61" => ["\x73\164\145\160" => "\x74\x65\x63\x68\156\x69\143\151\141\x6e\137\x76\141\154\151\144\x61\x74\151\157\156", "\x76\141\x6c\x69\x64\141\164\x65\x64\x5f\x61\x74" => Carbon::now()->toIso8601String()]]); return $order; }); } }

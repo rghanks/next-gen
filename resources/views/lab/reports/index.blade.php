@@ -155,7 +155,14 @@ $(function() {
             window.lisToast(res.message, 'success');
         }).fail(function(xhr) {
             btn.prop('disabled', false).text('WhatsApp');
-            window.lisToast(xhr.responseJSON?.message || 'Failed to open WhatsApp.', 'danger');
+            const data = xhr.responseJSON || {};
+            const msg = data.message || 'Failed to open WhatsApp.';
+            if (data.code === 'BRIDGE_NOT_READY' && data.qr_url) {
+                window.lisToast(msg, 'warning');
+                setTimeout(() => { window.location.href = data.qr_url; }, 1200);
+                return;
+            }
+            window.lisToast(msg, 'danger');
         });
     });
 

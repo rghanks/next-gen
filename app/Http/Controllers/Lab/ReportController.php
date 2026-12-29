@@ -461,6 +461,15 @@ class ReportController extends Controller
                     ]);
                 }
 
+                if ($bridgeResp->status() === 503 || $bridgeResp->json('code') === 'BRIDGE_NOT_READY') {
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'BRIDGE_NOT_READY',
+                        'qr_url' => $bridgeUrl,
+                        'message' => 'WhatsApp QR code is not scanned yet. Please scan the QR code to connect WhatsApp.',
+                    ], 503);
+                }
+
                 $bridgeError = (string) ($bridgeResp->json('message') ?: 'WhatsApp bridge is not connected yet.');
             } catch (\Throwable) {
                 $bridgeError = 'WhatsApp bridge is not running on ' . $bridgeUrl . '. Start it with "npm start" inside whatsapp-bridge/.';

@@ -1854,7 +1854,14 @@
             }
         }).fail(function(xhr) {
             btn.prop('disabled', false).html(oldHtml);
-            const msg = xhr.responseJSON?.message || 'Failed to open WhatsApp.';
+            const data = xhr.responseJSON || {};
+            const msg = data.message || 'Failed to open WhatsApp.';
+            if (data.code === 'BRIDGE_NOT_READY' && data.qr_url) {
+                if (window.lisToast) window.lisToast(msg, 'warning');
+                else alert(msg);
+                setTimeout(() => { window.location.href = data.qr_url; }, 1200);
+                return;
+            }
             if (window.lisToast) window.lisToast(msg, 'danger');
             else alert(msg);
         });
